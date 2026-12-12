@@ -56,3 +56,18 @@ test('text pack keeps exact character-context acceptance and validates through t
 test('incomplete text acceptance, missing adapter, and mixed pack collisions fail closed',()=>{
  for(const mutate of [(h,t)=>t.entry.acceptance.pngPairs=0,(h,t)=>t.entry.acceptance.renderCompared=false,(h,t)=>delete t.index.runtime['text-operation-engine.jsx'],(h,t)=>t.entry.documentId=h.entry.documentId]){const h=host(),t=addTextPack(h);mutate(h,t);t.save();assert.throws(()=>h.configure(),e=>e.code==='OPERATION_INDEX_INVALID');assert.ok(h.catalog.entries.every(g=>g.variants.every(v=>!v.available)));}
 });
+
+test('shared runtime files are verified once per configuration and must match both indexes',()=>{
+ const h=host(), t=addTextPack(h), reads=new Map();
+ const read=h.files.get.bind(h.files);
+ h.files.get=file=>{if(file.startsWith('/app/jsx/'))reads.set(file,(reads.get(file)||0)+1);return read(file);};
+ h.configure();
+ assert.equal(reads.size,5);
+ // The File fixture reads once for length and once for the binary content.
+ for(const count of reads.values())assert.equal(count,2);
+ t.index.runtime['json-engine.jsx']='0'.repeat(64);t.save();
+ assert.throws(()=>h.configure(),e=>e.code==='OPERATION_RUNTIME_CHANGED');
+ t.index.runtime['json-engine.jsx']=h.index.runtime['json-engine.jsx'];t.save();
+ h.files.set('/app/jsx/json-engine.jsx','changed');
+ assert.throws(()=>h.configure(),e=>e.code==='OPERATION_RUNTIME_CHANGED');
+});

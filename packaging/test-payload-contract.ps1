@@ -12,11 +12,17 @@ $source = [IO.File]::ReadAllText((Join-Path $project 'installer\Setup.cs'))
 $contract = [regex]::Match($source, '(?s)// BEGIN PAYLOAD CONTRACT\s*(.*?)\s*// END PAYLOAD CONTRACT')
 if (-not $contract.Success) { throw 'Shared installer payload contract is missing.' }
 $required = [regex]::Match($contract.Groups[1].Value, 'const string RequiredPayloadPaths = "([^"]+)";').Groups[1].Value.Split('|')
-$verifySource = [IO.File]::ReadAllText((Join-Path $project 'tools\verify-package.cjs'))
-$verifyRequired = [regex]::Matches([regex]::Match($verifySource, 'const required=(\[[^\r\n]+\]);').Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value }
-if (@(Compare-Object $required $verifyRequired).Count) { throw 'Installer and existing package verifier required-file lists diverged.' }
+# The public package ships the runtime and ZIP registration code only.
+$publicFiles = @('panel.js','index.html','panel.css','preview.js','preview-audio-source.js','preview-audio-preparer.js')
+$publicFiles += @(Get-ChildItem -LiteralPath $project -File -Filter 'ui-*.js' | ForEach-Object { $_.Name })
+foreach ($dir in 'CSXS','jsx','library','assets','thumbnail-worker','preset-packs') {
+    $publicFiles += @(Get-ChildItem -LiteralPath (Join-Path $project $dir) -File -Recurse | ForEach-Object { $_.FullName.Substring($project.Length+1).Replace('\','/') })
+}
+if (@(Compare-Object $required $publicFiles).Count) { throw 'Installer and public package files diverged.' }
 # Compile only the actual pure validation methods, not Setup.exe or its install entry point.
-$probe = 'using System; using System.IO; using System.Linq; using System.Xml; using System.Xml.Linq; using System.Web.Script.Serialization; public static class PayloadContractProbe { const string Product="Contentrium Preset", Id="com.contentrium.preset"; ' + $contract.Groups[1].Value + ' public static void Check(string p,string v,bool current){ValidatePayload(p,v,current);} public static void CheckLegacy(string p){ValidatePayload(p,null,false);} }'
+$catalogLimit = [regex]::Match($source, 'const int MaxCatalogBytes = [0-9 *]+;').Value
+if (!$catalogLimit) { throw 'Installer catalog limit not found.' }
+$probe = 'using System; using System.IO; using System.Linq; using System.Xml; using System.Xml.Linq; using System.Web.Script.Serialization; public static class PayloadContractProbe { const string Product="Contentrium Preset", Id="com.contentrium.preset"; ' + $catalogLimit + $contract.Groups[1].Value + ' public static void Check(string p,string v,bool current){ValidatePayload(p,v,current);} public static void CheckLegacy(string p){ValidatePayload(p,null,false);} }'
 Add-Type -TypeDefinition $probe -ReferencedAssemblies @('System.Core','System.Xml','System.Xml.Linq','System.Web.Extensions')
 $taskRoot = Join-Path ([IO.Path]::GetTempPath()) ('ContentriumPreset-PayloadContract-' + [guid]::NewGuid().ToString('N'))
 $payload = Join-Path $taskRoot 'payload'

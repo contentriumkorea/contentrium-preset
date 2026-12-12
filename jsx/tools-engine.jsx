@@ -213,7 +213,17 @@
         }
         return 'pairs';
     }
-    function easingSelectionMode(comp) { return easingRecordsMode(records(comp)); }
+    function easingSelectionMode(comp) {
+        var props = comp.selectedProperties, recs = [];
+        if (!props) return easingRecordsMode(records(comp));
+        for (var i = 0; i < props.length; i++) {
+            var p = props[i];
+            if (p.propertyType !== PropertyType.PROPERTY || !p.selected) continue;
+            var indices = p.selectedKeys;
+            if (indices && indices.length) recs.push({ indices: indices });
+        }
+        return easingRecordsMode(recs);
+    }
     function easing(comp, options) {
         var recs = records(comp), changed = 0, direction = options.direction || 'both', mode = options.mode || 'auto';
         if (!recs.length) fail('NO_SELECTED_KEYS', '키프레임을 선택하세요.'); editable(recs);

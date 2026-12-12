@@ -15,14 +15,23 @@
   var external=options.libraryRoot+'/operations/',base=((new File(options.libraryRoot+'/contentrium-pack.json')).exists||(new File(external+'index.json')).exists||(new File(external+'text-index.json')).exists)?external:options.root+'/library/operations/';
   if(!$.cpFontPacks||typeof $.cpFontPacks.sha256!=='function'||!$.cpOperations)invalid('Hash and operation engines required');
   var index,by={},docs={},variants={},pending=[],i,j,k,e,v,kind,files=['index.json','text-index.json'],names=['operation-engine.jsx','operation-model.jsx','json-engine.jsx','timeline-engine.jsx'];
+  var verifiedRuntime={};
+  function verifyModule(name,expected){
+   if(own(verifiedRuntime,name)){
+    if(verifiedRuntime[name]!==expected)fail('OPERATION_RUNTIME_CHANGED','Runtime requirements differ between pack indexes');
+    return;
+   }
+   checked(options.root+'/jsx/'+name,1048576,expected,'OPERATION_RUNTIME_CHANGED');
+   verifiedRuntime[name]=expected;
+  }
   for(i=0;i<options.catalog.entries.length;i++)for(j=0;j<(options.catalog.entries[i].variants||[]).length;j++){v=options.catalog.entries[i].variants[j];if(own(variants,'$'+v.id))invalid('Duplicate catalog variant');variants['$'+v.id]=v;if(v.recipe){v.available=false;delete v.applyRuntime;delete v.applyTarget;delete v.applyDirections;}}
   for(var pack=0;pack<files.length;pack++){
    if(!(new File(base+files[pack])).exists)continue;
    index=$.cpJson.parse(read(base+files[pack],1048576,'OPERATION_INDEX_INVALID'));
    if(!index||index.schemaVersion!==1||index.product!=='Contentrium Preset'||index.kind!=='contentrium-operation-library'||!array(index.entries)||index.entries.length>2000||!index.runtime)invalid('Unsupported operation index');
    for(i=0;i<names.length;i++)if(!digest(index.runtime[names[i]]))invalid('Complete frozen runtime hashes required');
-   for(i=0;i<names.length;i++)checked(options.root+'/jsx/'+names[i],1048576,index.runtime[names[i]],'OPERATION_RUNTIME_CHANGED');
-   if(own(index.runtime,'text-operation-engine.jsx')){if(!digest(index.runtime['text-operation-engine.jsx'])||!$.cpTextOperations)invalid('Exact text runtime required');checked(options.root+'/jsx/text-operation-engine.jsx',1048576,index.runtime['text-operation-engine.jsx'],'OPERATION_RUNTIME_CHANGED');}
+   for(i=0;i<names.length;i++)verifyModule(names[i],index.runtime[names[i]]);
+   if(own(index.runtime,'text-operation-engine.jsx')){if(!digest(index.runtime['text-operation-engine.jsx'])||!$.cpTextOperations)invalid('Exact text runtime required');verifyModule('text-operation-engine.jsx',index.runtime['text-operation-engine.jsx']);}
    for(i=0;i<index.entries.length;i++){
     e=index.entries[i];if(!e||!/^cpr_[a-f0-9]{24}$/.test(e.variantId)||typeof e.documentId!=='string'||!e.documentId||own(by,'$'+e.variantId)||own(docs,'$'+e.documentId)||e.file!==e.variantId+'.operations.json'||!digest(e.sha256)||!digest(e.recipeSha256)||!digest(e.graphSha256)||!array(e.directions)||e.directions.length!==1||e.directions[0]!=='both'||!e.acceptance||e.acceptance.audioCompared!==false)invalid('Exact identity, paths and native acceptance required');
     kind=e.layerKind||'av';if(kind==='text'){if(!own(index.runtime,'text-operation-engine.jsx')||e.acceptance.scope!=='native-character-context'||e.acceptance.renderCompared!==true||e.acceptance.pngPairs!==12||typeof e.acceptance.samples!=='number'||e.acceptance.samples<=0)invalid('Exact text character-context acceptance required');}

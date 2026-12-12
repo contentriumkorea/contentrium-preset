@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/cover.svg" alt="Contentrium Preset — 작은 본체와 나만의 프리셋 팩" width="100%"></p>
 <h1 align="center">Contentrium Preset</h1>
 <p align="center"><strong>본체는 가볍게, 프리셋은 따로.</strong><br>After Effects에서 프리셋을 탐색하고 적용·편집하는 패널입니다.</p>
-<p align="center"><a href="https://github.com/contentriumkorea/contentrium-preset/releases/latest"><img src="https://img.shields.io/badge/version-1.3.0-2269ed" alt="Version 1.3.0"></a> <img src="https://img.shields.io/badge/verified-Windows_11_%C2%B7_AE_2026-34415b" alt="Windows 11 and AE 2026"> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-317a5c" alt="MIT license"></a></p>
+<p align="center"><a href="https://github.com/contentriumkorea/contentrium-preset/releases/latest"><img src="https://img.shields.io/badge/version-1.3.1-2269ed" alt="Version 1.3.1"></a> <img src="https://img.shields.io/badge/verified-Windows_11_%C2%B7_AE_2026-34415b" alt="Windows 11 and AE 2026"> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-317a5c" alt="MIT license"></a></p>
 <p align="center"><a href="#빠르게-시작하기">설치하기</a> · <a href="https://github.com/contentriumkorea/contentrium-preset/releases/latest">다운로드</a> · <a href="#사용-모습">사용 모습</a> · <a href="docs/user-guide.md">상세 안내</a></p>
 
 ---
@@ -15,6 +15,12 @@
 작업을 저장하고 AE를 닫은 뒤 **Setup.exe → 설치**를 누르세요. 설치기가 최신 공개 버전을 내려받아 설치합니다. 이후 **창 → 확장 → Contentrium Preset**에서 패널을 엽니다.
 
 [상세 설치 및 업데이트 안내 →](docs/user-guide.md)
+
+## 1.3.1 변경 사항
+
+AE 27에서 한글과 영문을 편집하는 동안 패널이 글자 색상을 자동으로 읽지 않도록 바꿨습니다. 색상을 조정할 때는 Edit 패널을 클릭하면 현재 값이 표시됩니다. 패널을 다시 열 때 중복 로딩을 줄이고, 일부 페이드의 IN과 OUT을 함께 적용할 때 발생하던 오류를 수정했습니다.
+
+기존 팩과 즐겨찾기는 그대로 사용합니다. 이 버전에서 적용 가능한 변형의 범위는 기존 팩과 같습니다. [검증 범위](docs/verification.md)
 
 ## 세 가지 작업을 한곳에서
 
@@ -60,7 +66,7 @@ Browse에서 탐색 → 지원되는 프리셋 적용 → Edit에서 조정
 
 <details><summary><strong>상세 안내와 검증 범위</strong></summary>
 
-[사용 안내](docs/user-guide.md)와 [검증 범위](docs/verification.md)를 확인하세요. 격리 설치·팩 등록과 개발 회귀 검사를 마쳤으며, 새 ZIP 등록 기능의 실제 AE 설치본 전환 시험은 별도입니다.
+[사용 안내](docs/user-guide.md)와 [검증 범위](docs/verification.md)를 확인하세요. Windows 설치기는 서명되지 않은 CEP 확장을 로드할 수 있도록 현재 사용자의 CEP 11과 12에 디버그 모드를 설정합니다. 이 설정은 다른 CEP 확장에도 영향을 줍니다.
 
 </details>
 

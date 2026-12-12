@@ -18,6 +18,7 @@
   var core =
     scope.ContentriumCore || (typeof require === 'function' ? require('./ui-core.js') : null);
   var hostQueue = null, transportObserver = null, transportChanged = null, lastHostStateReceipt = null;
+  function statePollDelay(unchanged) { return unchanged >= 3 ? 1500 : 750; }
   function getTransportState() {
     var state = hostQueue ? hostQueue.getDiagnostics() : {busy:false,waitingLate:false,queueLength:0,pending:null,lastCompletion:null};
     state.currentState = lastHostStateReceipt ? Object.assign({}, lastHostStateReceipt, {ageMs:Math.max(0,Date.now()-lastHostStateReceipt.receivedAt)}) : null;
@@ -177,7 +178,9 @@
     return (
       '(function(){var root=new Folder(' +
       JSON.stringify(extensionRoot) +
-      ').fsName;if(typeof $.contentriumPreset!=="object"||$.contentriumPreset.root!==root)$.evalFile(new File(root+"/jsx/engine.jsx"));return ' +
+      ').fsName;if(typeof $.contentriumPreset!=="object"||$.contentriumPreset.root!==root' +
+      (method === 'hostStatus' ? '||$.contentriumPreset.stateProtocol!==7' : '') +
+      ')$.evalFile(new File(root+"/jsx/engine.jsx"));return ' +
       call +
       ';})()'
     );
@@ -373,6 +376,19 @@
       missingAudio: details.missing,
     };
   }
+  function expandApplyOptions(options) {
+    if (!options || !Array.isArray(options.groups)) return options;
+    var byVariant=Object.create(null);
+    options.groups.forEach(function(ids, flags) {
+      ids.forEach(function(id) {
+        byVariant[id]={hasInOutAnims:!!(flags&1),containsAudio:!!(flags&2),canReplace:true,canApplyTexture:!!(flags&4)};
+      });
+    });
+    Object.keys(options.operations||{}).forEach(function(id) {
+      byVariant[id]=options.operations[id];
+    });
+    return {byVariant:byVariant};
+  }
   function footerCanReplace(caps,state) {
     var stateCaps=(state&&state.precompApplyOptions)||{};
     if(caps.canReplace!==true)return false;
@@ -386,6 +402,7 @@
     return JSON.stringify([entry&&entry.id,entry&&entry.name,variant&&variant.id,variant&&variant.name,variant&&variantType(variant),variant&&variant.available===true,variant&&variant.applyDirections,!!busy,!!connected,caps.hasInOutAnims===true,caps.containsAudio===true,canReplace,caps.canApplyTexture===true]);
   }
   var api = {
+    expandApplyOptions:expandApplyOptions,
     normalizeCatalog: normalizeCatalog,
     readConvertedCatalog:readConvertedCatalog,
     attachOperationCapabilities:attachOperationCapabilities,
@@ -398,6 +415,7 @@
     filterEntries: filterEntries,
     retainCatalogFavorites: retainCatalogFavorites,
     resolvePreview: resolvePreview,
+    statePollDelay:statePollDelay,
     hostScript: hostScript,
     parseHostResult: parseHostResult,
     isConversionConfirmation:isConversionConfirmation,
@@ -786,7 +804,7 @@
         if (card) card.focus();
       }
     }
-    function selectTab(tab, automatic) {
+    function selectTab(tab, automatic, fromState) {
       if(helperTool)tab='tools';
       if(tab!=='browse'&&largePreview)largePreview.close();
       if (tab !== 'browse') cancelKeyboardVariants();
@@ -807,7 +825,7 @@
       });
       previewActivity();
       if (tab === 'browse') renderFooter();
-      if (tab === 'edit') refreshState();
+      if (tab === 'edit' && !fromState) refreshState();
       if (tab === 'settings' && workspaceUI) workspaceUI.loadSettings();
       if (tab === 'library' && workspaceUI) return workspaceUI.loadLibrary();
     }
@@ -1801,9 +1819,25 @@
         return requireFresh?Promise.reject(new Error('AE 연결을 확인한 뒤 현재 상태를 새로고침하세요.')):Promise.resolve();
       }
       if (hostQueue && hostQueue.isBusy()&&!requireFresh) return Promise.resolve();
-      return callHost('getState', {})
+      // Timer requests must stay passive even when CEP reports stale keyboard focus.
+      var passive=!requireFresh && ((options && options.passive) || !document.hasFocus());
+      var request=passive ? {passive:true} : {};
+      if (passive && layerState && lastSeparateEdit===editIsDetached() &&
+          !(transportNotice && transportNotice.waitingFresh)) {
+        if (layerState.pollKey) request.since=layerState.pollKey;
+        if (options && options.poll) request.watchSelection=layerState.selectionSignature;
+      }
+      return callHost('getState', request)
         .then(function (state) {
           if (editorUI && editorUI.isMediaDialogOpen()) {if(requireFresh)throw new Error('미디어 편집 창을 닫은 뒤 현재 상태를 확인하세요.');return;}
+          if (state.deferred || state.unchanged) {
+            if (!layerState || (state.deferred ? layerState.selectionSignature!==request.watchSelection :
+                !request.since || layerState.pollKey!==request.since)) return;
+            // Keep selection-order timing live without repainting or replacing controls.
+            if (state.unchanged && lastHostStateReceipt) lastHostStateReceipt.receivedAt=Date.now();
+            if (workspaceUI) workspaceUI.updateToolState(layerState);
+            return layerState;
+          }
           var previous = lastInstance;
           layerState = state;
           lastHostStateReceipt={receivedAt:Date.now(),revision:state.revision==null?null:state.revision};
@@ -1822,7 +1856,7 @@
           lastSeparateEdit = detached;
           lastInstance = state.instanceId;
           if ((currentTab === 'browse' || currentTab === 'edit') && target !== currentTab)
-            selectTab(target, true);
+            selectTab(target, true, true);
           var focused =
               document.querySelector('#editor-controls :focus') ||
               $('editor-controls').dataset.gestureActive === 'true',
@@ -1849,8 +1883,9 @@
       connected=false;
       renderFooter();
       if (!scope.__adobe_cep__) return Promise.resolve();
-      return callHost('hostStatus', {})
+      return callHost('hostStatus', {compactOptions:true})
         .then(function (result) {
+          if (result) result.applyOptions=expandApplyOptions(result.applyOptions);
           hostInfo = result;
           if(attachOperationCapabilities(builtInEntries,result))renderGrid();
           lastRevision = null;
@@ -1892,7 +1927,7 @@
             );
           if (workspaceUI) workspaceUI.init();
           if(connected&&!helperTool&&!separateEdit&&!welcomeScheduled){welcomeScheduled=true;showWelcome(false).catch(function(error){status(error.message,'error');});}
-          return refreshState();
+          return refreshState({passive:true});
         })
         .catch(function (error) {
           connected = false;
@@ -2276,7 +2311,7 @@
               core.settingsSignature(nextSettings) !== core.settingsSignature(settings)) refreshSharedSettings();
         } catch (ignoreSettings) {}
       } else if (event.key === 'contentrium-preset.edit-panel-open') {
-        if (editIsDetached() !== lastSeparateEdit) refreshState();
+        if (editIsDetached() !== lastSeparateEdit) refreshState({passive:true});
       } else if (event.key === 'contentrium-preset.edit-panel-command' && separateEdit) {
         try {
           var command = JSON.parse(event.newValue || '{}');
@@ -2320,7 +2355,7 @@
           try { localStorage.setItem(SETTINGS_STORAGE,core.settingsSignature(value)); }catch(ignoreSyncSettings){}
           if(core.settingsSignature(value)!==core.settingsSignature(settings))refreshSharedSettings();
         },
-        onLease:function(){if(editIsDetached()!==lastSeparateEdit)refreshState();},
+        onLease:function(){if(editIsDetached()!==lastSeparateEdit)refreshState({passive:true});},
         onDock:function(){if(separateEdit){releasePanelLease();if(scope.__adobe_cep__&&scope.__adobe_cep__.closeExtension)scope.__adobe_cep__.closeExtension();}},
         onError:function(error){status('패널 동기화: '+error.message,'error');}
       });
@@ -2508,13 +2543,42 @@
       }
     }
     $('preset-grid').addEventListener('scroll',scheduleGrid,{passive:true});
-    if (scope.ResizeObserver) new scope.ResizeObserver(scheduleGrid).observe($('preset-grid'));
+    var gridObserver=scope.ResizeObserver ? new scope.ResizeObserver(scheduleGrid) : null;
+    if (gridObserver) gridObserver.observe($('preset-grid'));
     else window.addEventListener('resize', scheduleGrid);
     loadCatalog();
     renderEditor();
     connectHost();
-    setInterval(function () {
-      if (connected && !busy && !(hostQueue && (hostQueue.isBusy() || hostQueue.isSuspended()))) refreshState();
-    }, 750);
+    var unchangedPolls=0, pollTimer=null, closing=false;
+    function schedulePoll(delay) {
+      if (!closing) pollTimer=setTimeout(pollState,delay);
+    }
+    function pollState() {
+      if (closing) return;
+      if(document.hidden||!connected||busy||$('editor-controls').dataset.gestureActive==='true'||(hostQueue&&(hostQueue.isBusy()||hostQueue.isSuspended()))){
+        schedulePoll(1500);return;
+      }
+      var before=lastHostStateReceipt&&lastHostStateReceipt.revision;
+      refreshState({passive:true,poll:true}).then(function(){
+        var after=lastHostStateReceipt&&lastHostStateReceipt.revision;
+        unchangedPolls=after!=null&&after===before?unchangedPolls+1:0;
+      }).then(function(){schedulePoll(statePollDelay(unchangedPolls));},function(){schedulePoll(1500);});
+    }
+    function stopPanel(event) {
+      if (closing || (event && event.persisted)) return;
+      closing=true;
+      clearTimeout(pollTimer);
+      clearTimeout(searchTimer);
+      clearInterval(panelHeartbeat);
+      if (gridObserver) gridObserver.disconnect();
+      else scope.removeEventListener('resize',scheduleGrid);
+      $('preset-grid').removeEventListener('scroll',scheduleGrid);
+      if (gridFrame!==null) cancelAnimationFrame(gridFrame);
+      if (workspaceUI) workspaceUI.setActive(false);
+      if (scope.ContentriumPreview) scope.ContentriumPreview.clear();
+    }
+    scope.addEventListener('pagehide',stopPanel);
+    scope.addEventListener('unload',stopPanel);
+    schedulePoll(750);
   }
 })(typeof window === 'undefined' ? globalThis : window);

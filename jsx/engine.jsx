@@ -1,6 +1,8 @@
 (function () {
  try{(function () {
  var root=File($.fileName).parent.parent.fsName,libraryRoot=root+'/library';$.cpPresetRoot=root;
+ // CEP can run ScriptPath for each docked panel in the same host session.
+ if($.contentriumPreset&&$.contentriumPreset.root===root&&$.contentriumPreset.stateProtocol===7)return;
  function array(v){return Object.prototype.toString.call(v)==='[object Array]';}
  function quote(s){return '"'+String(s).replace(/[\\"\x00-\x1f]/g,function(c){var m={'"':'\\"','\\':'\\\\','\n':'\\n','\r':'\\r','\t':'\\t'};return m[c]||'\\u'+('0000'+c.charCodeAt(0).toString(16)).slice(-4);})+'"';}
  function json(v){if(v===null||typeof v==='undefined')return 'null';if(typeof v==='string')return quote(v);if(typeof v==='number')return isFinite(v)?String(v):'null';if(typeof v==='boolean')return String(v);var a=[],i,k;if(array(v)){for(i=0;i<v.length;i++)a.push(json(v[i]));return '['+a.join(',')+']';}for(k in v)if(v.hasOwnProperty(k)&&typeof v[k]!=='function')a.push(quote(k)+':'+json(v[k]));return '{'+a.join(',')+'}';}
@@ -15,7 +17,7 @@
  function readCatalog(){var userRoot=null,convertedRoot=null,locationFile=null,location=null,f=null,s,value,i,j,e,v;try{if(typeof Folder!=='undefined'&&Folder.userData&&Folder.userData.fsName)userRoot=Folder.userData.fsName+'/Contentrium/Preset';}catch(ignoreUserDataRoot){}if(userRoot){convertedRoot=userRoot+'/ConvertedLibrary';f=new File(convertedRoot+'/catalog.json');if((new File(userRoot+'/ConvertedLibrary.location.json')).exists||!f.exists){locationFile=new File(userRoot+'/ConvertedLibrary.location.json');if(locationFile.exists){locationFile.encoding='UTF-8';if(!locationFile.open('r'))fail('LIBRARY_LOCATION_UNAVAILABLE','사용자 변환 라이브러리 위치 파일을 읽을 수 없습니다.');s=locationFile.read();locationFile.close();location=parse(s);if(!location||location.schemaVersion!==1||location.product!=='Contentrium Preset'||typeof location.libraryRoot!=='string'||!location.libraryRoot)fail('LIBRARY_LOCATION_INVALID','사용자 변환 라이브러리 위치 파일이 올바르지 않습니다.');convertedRoot=location.libraryRoot;f=new File(convertedRoot+'/catalog.json');if(!f.exists)fail('CONVERTED_LIBRARY_MISSING','위치 파일에 등록된 변환 라이브러리를 찾을 수 없습니다.');}}if(f.exists){f.encoding='UTF-8';if(!f.open('r'))fail('CATALOG_UNAVAILABLE','사용자 변환 라이브러리 목록을 읽을 수 없습니다.');s=f.read();f.close();value=parse(s);if(!value||value.product!=='Contentrium Preset'||value.schemaVersion!==1||!array(value.entries))fail('CATALOG_INVALID','사용자 변환 라이브러리 목록 형식이 올바르지 않습니다.');libraryRoot=convertedRoot;for(i=0;i<value.entries.length;i++){e=value.entries[i];for(j=0;j<(e.variants||[]).length;j++){v=e.variants[j];if(v&&typeof v.recipe==='string'&&v.exactApplyVerified!==true){v.available=false;v.availabilityReason='exact-graph-runtime-not-integrated';}}}return value;}}f=new File(root+'/library/catalog.json');f.encoding='UTF-8';if(!f.open('r'))fail('CATALOG_UNAVAILABLE','프리셋 목록을 읽을 수 없습니다.');s=f.read();f.close();return parse(s);}
  load('json-engine');load('presets');load('timeline-engine');load('animated-font-model');load('animated-font-engine');load('font-pack-engine');load('operation-engine');load('text-operation-engine');load('operation-model');load('operation-library');delete $.cpController;load('controller-engine',true);load('overlay-engine');load('audio-engine');load('precomp-engine');load('texture-engine');load('tools-engine');load('sequence-engine');load('workspace-engine');load('user-preset-engine');load('property-set-engine');load('color-engine');load('palette-engine');load('thumbnail-engine');
  // Authored packs contain validated vector data and exact content identities.
- $.cpFontPacks.configure({root:root,userRoot:String($.cpAudio.root).replace(/[\\\/]UserAudio[\\\/]?$/,'')+'/AnimatedFonts'});
+ $.cpFontPacks.configure({root:root,json:json,userRoot:String($.cpAudio.root).replace(/[\\\/]UserAudio[\\\/]?$/,'')+'/AnimatedFonts'});
  $.cpGlyph.configure({resolvePack:$.cpFontPacks.resolve});
  $.cpWorkspace.configure({json:json,parse:parse});
  if($.cpPropertySets)$.cpPropertySets.configure({json:json,parse:parse,load:$.cpWorkspace.loadPropertySets,save:$.cpWorkspace.savePropertySets});
@@ -31,10 +33,10 @@
  function comp(){var c=app.project&&app.project.activeItem;if(!(c instanceof CompItem))fail('NO_COMPOSITION','컴포지션을 열어주세요.');return c;}
  function find(id){for(var i=0;i<catalog.entries.length;i++)for(var j=0;j<catalog.entries[i].variants.length;j++)if(catalog.entries[i].variants[j].id===id)return{entry:catalog.entries[i],variant:catalog.entries[i].variants[j]};fail('PRESET_NOT_FOUND','프리셋을 찾을 수 없습니다.');}
  function label(id){try{var f=find(id);return f.entry.name+(f.variant.name!==f.entry.name?' / '+f.variant.name:'');}catch(e){return String(id);}}
- function selected(c){var result=[];for(var i=0;i<c.selectedLayers.length;i++)result.push(c.selectedLayers[i]);return result;}
+ function selected(c){var result=[],layers=c.selectedLayers;for(var i=0;i<layers.length;i++)result.push(layers[i]);return result;}
  function layerById(c,id){for(var i=1;i<=c.numLayers;i++)if(String(c.layer(i).id)===String(id))return c.layer(i);fail('LAYER_CHANGED','선택한 레이어가 변경되었습니다.');}
  function validProjectObject(value){try{return typeof isValid==='function'&&isValid(value)===true;}catch(invalidProject){return false;}}
- function context(c){var ids=[],project=app.project,sameProject=false;if(!validProjectObject(project))fail('PROJECT_CONTEXT_UNAVAILABLE','현재 프로젝트의 유효성을 확인할 수 없습니다. 프로젝트를 다시 연 뒤 실행하세요.');if(validProjectObject(session.projectObject))try{sameProject=session.projectObject===project;}catch(invalidIdentity){sameProject=false;}if(!sameProject||!session.projectToken){session.projectObject=project;session.projectToken='project-'+new Date().getTime()+'-'+Math.random();}var ls=c instanceof CompItem?selected(c):[];for(var i=0;i<ls.length;i++)ids.push(ls[i].id);ids.sort(function(a,b){return a-b;});return{projectKey:project.file?project.file.fsName:'unsaved',projectToken:session.projectToken,compositionId:c instanceof CompItem?(c.id||0):null,layerIds:ids};}
+ function context(c,snapshot){var ids=[],project=app.project,sameProject=false;if(!validProjectObject(project))fail('PROJECT_CONTEXT_UNAVAILABLE','현재 프로젝트의 유효성을 확인할 수 없습니다. 프로젝트를 다시 연 뒤 실행하세요.');if(validProjectObject(session.projectObject))try{sameProject=session.projectObject===project;}catch(invalidIdentity){sameProject=false;}if(!sameProject||!session.projectToken){session.projectObject=project;session.projectToken='project-'+new Date().getTime()+'-'+Math.random();}var ls=snapshot||(c instanceof CompItem?selected(c):[]);for(var i=0;i<ls.length;i++)ids.push(ls[i].id);ids.sort(function(a,b){return a-b;});return{projectKey:project.file?project.file.fsName:'unsaved',projectToken:session.projectToken,compositionId:c instanceof CompItem?(c.id||0):null,layerIds:ids};}
  function guard(expected,c){if(expected&&json(expected)!==json(context(c)))fail('SELECTION_CHANGED','선택 항목이 바뀌었습니다. 현재 선택을 확인한 뒤 다시 실행하세요.');}
  function capturedComp(expected){
   if(!expected||!array(expected.layerIds)||expected.compositionId===null)fail('CONTEXT_REQUIRED','편집 창을 다시 열어 대상 레이어를 확인하세요.');
@@ -67,8 +69,37 @@
    }throw error;
   }return result;
  }
- function applyOptions(){var by={},i,j,v,m,g,generic,traits;for(i=0;i<catalog.entries.length;i++)for(j=0;j<catalog.entries[i].variants.length;j++){v=catalog.entries[i].variants[j];g=v.generator||{};traits=v.sourceTraits||{};if(v.applyRuntime==='operations-v1'){by[v.id]={runtime:'operations-v1',available:v.available===true,directions:v.applyDirections,layerKind:v.applyTarget};continue;}if(v.type!==10&&!(v.type===11&&g.kind==='precomp'))continue;generic=g.independent===true;m=null;if(!generic)try{if($.cpPrecomp.nativeModel)m=$.cpPrecomp.nativeModel(v.id);}catch(ignore){}by[v.id]={hasInOutAnims:typeof traits.hasInOutAnims==='boolean'?traits.hasInOutAnims:(generic?g.hasInOutAnims===true:!!(v.generator&&v.generator.kind!=='camera')),containsAudio:typeof traits.containsAudio==='boolean'?traits.containsAudio:(generic?g.containsAudio===true:!!(m&&m.audio&&m.audio.length)),canReplace:true,canApplyTexture:typeof traits.canBeUsedAsTexture==='boolean'?traits.canBeUsedAsTexture:(generic&&g.canBeUsedAsTexture===true)};}return{byVariant:by};}
- function status(){var c=app.project&&app.project.activeItem;return{version:app.version,hasComposition:c instanceof CompItem,selectedLayers:c instanceof CompItem?c.selectedLayers.length:0,audioRoot:$.cpAudio.root,methods:historyAvailable()?methods.concat(['undo','redo']):methods,animatedFonts:$.cpFontPacks.status(),applyOptions:applyOptions(),colorPicker:pickerCapabilities(),capabilities:{textureMedia:true,palettes:true,nativeColorPicker:pickerCapabilities().available,captureUserPreset:true,settings:true,userLibrary:true,toolAction:true,fonts:!!app.fonts,presetActions:true,propertyActions:true,multiPanel:true}};}
+ // Send the variant IDs in eight capability groups instead of serializing thousands
+ // of repeated objects on AE's UI thread. The catalog is immutable for this engine.
+ var optionGroups=null,operationOptions=null;
+ function applyOptions(compact){
+  var i,j,v,m,g,generic,traits,timing,audio,texture,by={},groups;
+  if(!optionGroups){
+   groups=[[],[],[],[],[],[],[],[]];operationOptions={};
+   for(i=0;i<catalog.entries.length;i++)for(j=0;j<catalog.entries[i].variants.length;j++){
+    v=catalog.entries[i].variants[j];g=v.generator||{};traits=v.sourceTraits||{};
+    if(v.applyRuntime==='operations-v1'){
+     operationOptions[v.id]={runtime:'operations-v1',available:v.available===true,directions:v.applyDirections,layerKind:v.applyTarget};
+     continue;
+    }
+    // Unavailable pack recipes have no native model or controls to inspect.
+    if(v.recipe)continue;
+    if(v.type!==10&&!(v.type===11&&g.kind==='precomp'))continue;
+    generic=g.independent===true;m=null;
+    if(!generic&&typeof traits.containsAudio!=='boolean')try{if($.cpPrecomp.nativeModel)m=$.cpPrecomp.nativeModel(v.id);}catch(ignore){}
+    timing=typeof traits.hasInOutAnims==='boolean'?traits.hasInOutAnims:(generic?g.hasInOutAnims===true:!!(v.generator&&v.generator.kind!=='camera'));
+    audio=typeof traits.containsAudio==='boolean'?traits.containsAudio:(generic?g.containsAudio===true:!!(m&&m.audio&&m.audio.length));
+    texture=typeof traits.canBeUsedAsTexture==='boolean'?traits.canBeUsedAsTexture:(generic&&g.canBeUsedAsTexture===true);
+    groups[(timing?1:0)|(audio?2:0)|(texture?4:0)].push(v.id);
+   }
+   optionGroups=groups;
+  }
+  if(compact)return{groups:optionGroups,operations:operationOptions};
+  for(i in operationOptions)if(Object.prototype.hasOwnProperty.call(operationOptions,i))by[i]=operationOptions[i];
+  for(i=0;i<8;i++)for(j=0;j<optionGroups[i].length;j++)by[optionGroups[i][j]]={hasInOutAnims:!!(i&1),containsAudio:!!(i&2),canReplace:true,canApplyTexture:!!(i&4)};
+  return{byVariant:by};
+ }
+ function status(options){var c=app.project&&app.project.activeItem;return{version:app.version,hasComposition:c instanceof CompItem,selectedLayers:c instanceof CompItem?c.selectedLayers.length:0,audioRoot:$.cpAudio.root,methods:historyAvailable()?methods.concat(['undo','redo']):methods,animatedFonts:$.cpFontPacks.status(),applyOptions:applyOptions(options.compactOptions===true),colorPicker:pickerCapabilities(),capabilities:{textureMedia:true,palettes:true,nativeColorPicker:pickerCapabilities().available,captureUserPreset:true,settings:true,userLibrary:true,toolAction:true,fonts:!!app.fonts,presetActions:true,propertyActions:true,multiPanel:true}};}
  function glyphGuard(options,c){if(!options.context)fail('CONTEXT_REQUIRED','현재 프로젝트와 선택 상태를 다시 확인하세요.');guard(options.context,c);if(options.expectedRevision!==undefined&&(typeof options.expectedRevision!=='number'||options.expectedRevision!==projectRevision()))fail('STALE_PROJECT','프로젝트가 변경되었습니다. 현재 상태를 확인하세요.');}
  function glyphReceipt(c,result){var layer=layerById(c,result.rootLayerId);for(var i=1;i<=c.numLayers;i++)c.layer(i).selected=false;layer.selected=true;result.addedLayerId=layer.id;result.appliedLayers=1;result.wantsRevealEditTab=true;return result;}
  function addAnimatedFont(options){var c=comp();glyphGuard(options,c);var revision=projectRevision(),plan=$.cpGlyph.preflight(c,{fontId:options.fontId,fontHash:options.fontHash,text:options.text,atTime:c.time});glyphGuard(options,c);if(projectRevision()!==revision)fail('STALE_PROJECT','Project changed during animated-font preflight.');return undo('Animated font',function(){return glyphReceipt(c,$.cpGlyph.apply(c,plan));},true);}
@@ -183,9 +214,35 @@
   try{if(!valid(project)||!valid(app.project)||project!==app.project||!valid(c)||project.activeItem!==c||projectRevision()!==revision||project.expressionEngine!==engine||c.time!==time||json(context(c))!==json(expected)){result.coverage.status='incomplete';result.coverage.reason='changed';return result;}}catch(changedError){result.coverage.status='incomplete';result.coverage.reason='changed';return result;}
   if(affected.length){affected.sort(function(a,b){return a-b;});result.warnings.push({code:'LEGACY_EXPRESSION_ERRORS',engine:'extendscript',rootLayerIds:affected});}return result;
  }
- function getState(){if($.cpGlyph&&typeof $.cpGlyph.withReadSnapshot==='function')return $.cpGlyph.withReadSnapshot(getStateRead);return getStateRead();}
- function getStateRead(){
-  var c=app.project&&app.project.activeItem,ls=c instanceof CompItem?selected(c):[],raw=[],applied=[],mediaRoots=[],audioMissing=[],audioSeen={},legacy=false,errors=[],diagnosticRoots=[],i,j,k,ins,list,instance,descriptor,kind;
+ function textViewerActive(ls){
+  if(ls.length!==1||!(ls[0] instanceof TextLayer))return false;
+  try{
+   var viewer=app.activeViewer,tool=app.project.toolType;
+   return viewer&&viewer.active&&viewer.type==ViewerType.VIEWER_COMPOSITION&&
+    (tool==ToolType.Tool_TextH||tool==ToolType.Tool_TextV);
+  }catch(unsupportedViewer){return false;}
+ }
+ function getState(options){
+  var c=app.project&&app.project.activeItem,ls=c instanceof CompItem?selected(c):[],ctx=context(c,ls);
+  var passive=options&&options.passive===true,revision=projectRevision(),easing={};
+  // AE advances its project revision even during IME composition. Don't traverse
+  // effects on every character. Keep the last real revision for mutation guards.
+  if(passive&&options.watchSelection&&options.watchSelection===json(ctx)&&textViewerActive(ls))return{deferred:true};
+  try{easing.selectionMode=c instanceof CompItem&&$.cpTools.easingSelectionMode?$.cpTools.easingSelectionMode(c):'none';}catch(toolError){easing.unavailableReason=String(toolError.message||toolError);}
+  // The panel holds the snapshot. Never retain AE layer/property handles across polls.
+  var key=null;
+  if(revision!==null&&!easing.unavailableReason)try{
+   var time=c instanceof CompItem?c.time:null;
+   if(!(c instanceof CompItem)||(typeof time==='number'&&isFinite(time)))key=json([ctx,revision,time,easing,session.clipboard.length]);
+  }catch(noPlayhead){} // A transient native getter failure must not hide the Edit state.
+  if(passive&&key&&options.since===key)return{unchanged:true};
+  function read(){return getStateRead(c,ls,ctx,easing,passive);}
+  var result=$.cpGlyph&&typeof $.cpGlyph.withReadSnapshot==='function'?$.cpGlyph.withReadSnapshot(read):read();
+  result.pollKey=revision===result.projectRevision&&!result.hasError?key:null;
+  return result;
+ }
+ function getStateRead(c,ls,ctx,easing,passive){
+  var raw=[],applied=[],mediaRoots=[],audioMissing=[],audioSeen={},legacy=false,errors=[],diagnosticRoots=[],i,j,k,ins,list,instance,descriptor,kind;
   function addDescriptor(layer,kind,d,owner){
    d=clone(d);var localId=d.id;d.id=kind+':'+layer.id+':'+localId;d.font=d.semantic==='font';d.actions=d.actions||['copy','paste','reset'];d.groupPath=[owner.name||label(owner.variantId),d.group||'Controls'];d.enabled=d.enabled!==false&&!layer.locked;
    d.mergeKey=kind+':'+owner.variantId+':'+(owner.direction||'both')+':'+(d.group||'')+':'+d.name+':'+d.type+':'+(d.semantic||'')+':'+(d.line||'');
@@ -230,9 +287,12 @@
   for(i=0;i<operations.controls.length;i++){operations.controls[i].requiresRevision=true;raw.push(operations.controls[i]);}
   for(i=0;i<operations.errors.length;i++)errors.push(operations.errors[i]);
   ordinaryControlOccurrences(raw,applied);
-  var colorWarnings=[];
-  if(ls.length&&$.cpColors)try{var colors=$.cpColors.enumerate(ls,{time:c.time});colorWarnings=colors.warnings;for(i=0;i<colors.controls.length;i++){if(ownedGlyphColor(c,colors.controls[i]))continue;var color=clone(colors.controls[i]),colorId=color.id;color.groupPath=['Layer Selection','Colors'];color.enabled=color.canSet;color.actions=color.canSet?['copy','paste']:['copy'];color.mergeKey='color:'+json(color.value);color.target={kind:'color',layerId:color.layerId,localId:colorId,publicId:colorId};raw.push(color);}}catch(colorError){errors.push({code:colorError.code||'COLOR_UNAVAILABLE',message:String(colorError.message||colorError)});}
-  var ctx=context(c),diagnostics=selectedExpressionDiagnostics(c,diagnosticRoots,ctx),paletteInfo=paletteState(raw,ctx),controls=groupControls(raw).concat(paletteInfo.controls),signature=json(ctx),id;
+  // In AE 27 even pre-expression Source Text sampling resets a live text selection.
+  // Exclude the layer before enumeration so palette lookups cannot sample it either.
+  var colorWarnings=[],colorLayers=[];
+  for(i=0;i<ls.length;i++)if(!passive||!(ls[i] instanceof TextLayer))colorLayers.push(ls[i]);
+  if(colorLayers.length&&$.cpColors)try{var colors=$.cpColors.enumerate(colorLayers,{time:c.time});colorWarnings=colors.warnings;for(i=0;i<colors.controls.length;i++){if(ownedGlyphColor(c,colors.controls[i]))continue;var color=clone(colors.controls[i]),colorId=color.id;color.groupPath=['Layer Selection','Colors'];color.enabled=color.canSet;color.actions=color.canSet?['copy','paste']:['copy'];color.mergeKey='color:'+json(color.value);color.target={kind:'color',layerId:color.layerId,localId:colorId,publicId:colorId};raw.push(color);}}catch(colorError){errors.push({code:colorError.code||'COLOR_UNAVAILABLE',message:String(colorError.message||colorError)});}
+  var diagnostics=selectedExpressionDiagnostics(c,diagnosticRoots,ctx),paletteInfo=paletteState(raw,ctx),controls=groupControls(raw).concat(paletteInfo.controls),signature=json(ctx),id;
   var ids=[];for(i=0;i<applied.length;i++)ids.push(applied[i].id);
   id=signature+'|'+ids.join('|');
   var result={instanceId:id,selectionSignature:signature,context:ctx,numSelectedLayers:ls.length,selectedLayerName:ls.length===1?ls[0].name:ls.length+' layers',frameDuration:c instanceof CompItem?c.frameDuration:null,dropFrame:c instanceof CompItem?!!c.dropFrame:false,dropframe:c instanceof CompItem?!!c.dropFrame:false,hasRootNode:applied.length>0,wantsRevealEditTab:applied.length>0,hasError:errors.length>0,errors:errors,controls:controls,controlGroups:[],applied:applied,clipboard:{numPresets:session.clipboard.length},legacyTimeline:legacy,audio:{missing:audioMissing,root:$.cpAudio.root}};
@@ -243,8 +303,7 @@
   for(i=0;i<groupOrder.length;i++)result.controlGroups.push(controlGroups[groupOrder[i]]);
   result.soundApplyOptions=soundApplyOptions(ls);
   result.precompApplyOptions={canReplace:ls.length===1&&applied.length===1&&applied[0].kind==='precomp',textureSelected:ls.length===1&&texture&&texture.length===1,canApplyTexture:$.cpTexture.canApply(ls),canReplaceTexture:ls.length===1&&applied.length===1&&applied[0].kind==='texture'&&!ls[0].locked};
-  result.toolState={easing:{}};
-  try{result.toolState.easing.selectionMode=c instanceof CompItem&&$.cpTools.easingSelectionMode?$.cpTools.easingSelectionMode(c):'none';}catch(toolError){result.toolState.easing.unavailableReason=String(toolError.message||toolError);}
+  result.toolState={easing:easing};
   result.revision=hash(json(result));return result;
  }
  function mergeOptions(options){var out={},nested=options.options||{},k;for(k in options)if(options.hasOwnProperty(k)&&k!=='options')out[k]=options[k];for(k in nested)if(nested.hasOwnProperty(k))out[k]=nested[k];if(typeof out.animateIn==='boolean')out.insertIn=out.animateIn;if(typeof out.animateOut==='boolean')out.insertOut=out.animateOut;if(typeof out.sound==='boolean')out.insertSound=out.sound;return out;}
@@ -598,7 +657,7 @@
   if(method==='thumbnailAction'){if(options.action==='cleanup')return $.cpThumbnails.cleanup(options);var thumbnailComp=capturedComp(options.context);if(typeof options.expectedRevision!=='number'||options.expectedRevision!==projectRevision())fail('STALE_PROJECT','프로젝트가 변경되었습니다. 다시 시도하세요.');if(options.action==='describe')return $.cpThumbnails.describe(thumbnailComp);if(options.action==='frame')return $.cpThumbnails.frame(thumbnailComp,options);fail('UNKNOWN_ACTION','지원하지 않는 썸네일 작업입니다.');}
   if(method==='resolveThumbnailSource'){if(typeof options.id!=='string'||!options.sourceStamp)fail('SOURCE_IDENTITY_REQUIRED','선택한 원본의 식별 정보가 필요합니다.');var thumbnailSource=$.cpWorkspace.find(options.id,options.sourceStamp);if(thumbnailSource.kind!=='project'||!(/\.aep$/i).test(thumbnailSource.path)||thumbnailSource.missing||thumbnailSource.ambiguous)fail('REGISTERED_AEP_REQUIRED','현재 등록된 After Effects 프로젝트를 선택하세요.');return{schemaVersion:1,id:thumbnailSource.id,kind:thumbnailSource.kind,path:thumbnailSource.path,sourceStamp:thumbnailSource.sourceStamp,missing:false,ambiguous:false};}
   if(method==='mediaAction')return mediaAction(options);
-  if(method==='hostStatus')return status();if(method==='getState')return getState();if(method==='applyPreset')return apply(options);if(method==='addAnimatedFont')return addAnimatedFont(options);if(method==='setControl')return setControl(options);
+  if(method==='hostStatus')return status(options);if(method==='getState')return getState(options);if(method==='applyPreset')return apply(options);if(method==='addAnimatedFont')return addAnimatedFont(options);if(method==='setControl')return setControl(options);
   if(method==='removePreset'){var state=getState();for(var i=0;i<state.applied.length;i++)if(state.applied[i].id===options.id)return presetAction({action:'remove',instanceId:state.applied[i].instanceId,context:options.context,expectedRevision:options.expectedRevision});fail('PRESET_NOT_FOUND','적용된 프리셋을 찾을 수 없습니다.');}
   if(method==='presetAction')return presetAction(options);if(method==='propertyAction')return propertyAction(options);if(method==='propertySetAction')return propertySetAction(options);
   if(method==='getSettings')return $.cpWorkspace.getSettings();if(method==='setSettings')return $.cpWorkspace.setSettings(options);
@@ -609,7 +668,7 @@
   if(method==='toolAction'){var c=comp();guard(options.context,c);return undo('Tools',function(){return $.cpTools.action(c,options.tool,options.action,options.params||{});});}
   fail('UNKNOWN_METHOD','지원하지 않는 명령: '+method);
  }
- $.contentriumPreset={root:root,json:json,parse:parse,call:function(method,payload){try{return json({ok:true,result:call(method,parse(payload||'{}'))});}catch(error){return json({ok:false,error:errorEnvelope(error)});}}};
+ $.contentriumPreset={root:root,stateProtocol:7,json:json,parse:parse,call:function(method,payload){try{return json({ok:true,result:call(method,parse(payload||'{}'))});}catch(error){return json({ok:false,error:errorEnvelope(error)});}}};
  }());}catch(startupError){
   // CEP loads ScriptPath before its UI can display errors. Keep failures readable
   // through the panel API instead of letting AE raise an unhandled script dialog.

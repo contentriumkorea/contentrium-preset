@@ -16,8 +16,32 @@
  function stamp(f){var m=f.modified;return{size:f.length,time:m&&m.getTime()};}function same(a,b){return a&&b&&a.size===b.size&&a.time===b.time;}
  function readText(f,max){if(!f.exists)fail('FONT_PACK_MISSING','글자 팩 파일이 없습니다.');var before=stamp(f);if(before.size>max)fail('FONT_PACK_LIMIT','글자 팩 파일이 너무 큽니다.');f.encoding='UTF-8';if(!f.open('r'))fail('FONT_PACK_READ','글자 팩을 읽을 수 없습니다.');var text;try{text=f.read();}finally{f.close();}if(!same(before,stamp(f)))fail('FONT_PACK_CHANGED','읽는 동안 글자 팩이 변경되었습니다.');return text;}
  function read(f,max){return $.cpJson.parse(readText(f,max));}
- function load(row){var f=new File(row.file),text=readText(f,2097152),key='file:'+f.fsName,record=cache[key],p;if(record&&record.text===text)p=record.pack;else{p=normalized($.cpJson.parse(text));if(!/^[a-z0-9][a-z0-9._-]{0,95}$/.test(p.id)||p.digest!==fingerprint(p))fail('FONT_PACK_DIGEST','글자 팩의 ID 또는 내용 확인값이 일치하지 않습니다.');cache[key]={text:text,pack:p};}if(row.id&&row.id!==p.id||row.digest&&row.digest!==p.digest)fail('FONT_PACK_CHANGED','등록된 글자 팩의 내용이 변경되었습니다.');return p;}
- function configure(value){if(!value||typeof value.root!=='string'||typeof value.userRoot!=='string')fail('FONT_REGISTRY_CONFIG','글자 팩 경로가 필요합니다.');options={root:value.root,userRoot:value.userRoot};entries=[];cache={};issues=[];}
+ function bundledGrid(row,text){
+  // Only load installation code at this fixed path. Never evaluate pack text.
+  if(row.file!==options.root+'/library/fonts/contentrium-grid.cfont.json'||typeof options.json!=='function')return null;
+  try{
+   var file=new File(options.root+'/jsx/grid-reference.jsx');
+   if(!file.exists)return null;
+   var ref=$.evalFile(file);
+   if(ref&&row.id===ref.id&&row.digest===ref.digest&&options.json(ref)===text)return ref;
+  }catch(missingReference){}
+  return null;
+ }
+ function load(row){
+  var f=new File(row.file),text=readText(f,2097152),key='file:'+f.fsName,record=cache[key],p;
+  if(record&&record.text===text)p=record.pack;
+  else{
+   p=bundledGrid(row,text);
+   if(!p){
+    p=normalized($.cpJson.parse(text));
+    if(!/^[a-z0-9][a-z0-9._-]{0,95}$/.test(p.id)||p.digest!==fingerprint(p))fail('FONT_PACK_DIGEST','글자 팩의 ID 또는 내용 확인값이 일치하지 않습니다.');
+   }
+   cache[key]={text:text,pack:p};
+  }
+  if(row.id&&row.id!==p.id||row.digest&&row.digest!==p.digest)fail('FONT_PACK_CHANGED','등록된 글자 팩의 내용이 변경되었습니다.');
+  return p;
+ }
+ function configure(value){if(!value||typeof value.root!=='string'||typeof value.userRoot!=='string')fail('FONT_REGISTRY_CONFIG','글자 팩 경로가 필요합니다.');options={root:value.root,userRoot:value.userRoot,json:value.json};entries=[];cache={};issues=[];}
  function issue(error,file){issues.push({code:error.code||'FONT_PACK_INVALID',message:String(error.message||error),file:file});}
  function status(){if(!options)fail('FONT_REGISTRY_CONFIG','글자 팩 경로가 준비되지 않았습니다.');entries=[];issues=[];var rows=[],base=options.root+'/library/fonts',index=new File(base+'/index.json'),data,i,p,row,seen={},duplicates={},available=[];
   try{data=read(index,65536);if(!data||data.schemaVersion!==1||!array(data.packs)||data.packs.length>32)fail('FONT_PACK_INDEX','글자 팩 목록이 잘못되었습니다.');for(i=0;i<data.packs.length;i++){row=data.packs[i];if(!row||typeof row.file!=='string'||!(/^[A-Za-z0-9][A-Za-z0-9._ -]{0,100}\.cfont\.json$/).test(row.file))throw{code:'FONT_PACK_PATH',message:'글자 팩 파일명은 등록 폴더 안의 JSON 파일이어야 합니다.'};rows.push({file:base+'/'+row.file,id:row.id,digest:row.digest,preview:row.preview});}}catch(error){issue(error,index.fsName);}

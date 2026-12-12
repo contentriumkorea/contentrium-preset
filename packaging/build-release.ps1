@@ -2,7 +2,7 @@
 param(
     [string]$PayloadRoot,
     [string]$Output,
-    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$')][string]$Version = '1.3.0',
+    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$')][string]$Version = '1.3.1',
     [switch]$ValidateOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -72,6 +72,10 @@ try {
     }
     foreach ($required in @('jsx','library')) { if (-not (Test-Path -LiteralPath (Join-Path $extension $required))) { throw "Required public folder missing: $required" } }
     Assert-Payload $extension
+    # Fail before shipping unlisted files or a development catalog.
+    $actualFiles = @(Get-ChildItem -LiteralPath $extension -Force -Recurse -File | ForEach-Object { $_.FullName.Substring($extension.Length+1).Replace('\','/') })
+    if (@(Compare-Object $requiredFiles $actualFiles -CaseSensitive).Count) { throw 'Unexpected files in public extension.' }
+    if ($catalogMetadata.entries -isnot [array] -or $catalogMetadata.entries.Count -ne 0) { throw 'Public catalog must be empty.' }
     foreach ($name in @('install.ps1','Install.cmd','README.md')) { Copy-Item -LiteralPath (Join-Path $project $name) -Destination $stage }
     if (Test-Path -LiteralPath (Join-Path $project 'LICENSE') -PathType Leaf) { Copy-Item -LiteralPath (Join-Path $project 'LICENSE') -Destination $stage }
     [IO.Directory]::CreateDirectory((Join-Path $stage 'docs')) | Out-Null
