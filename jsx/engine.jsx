@@ -14,7 +14,51 @@
  function fail(code,message){var e=new Error(message);e.code=code;throw e;}
  function hash(s){var n=0;for(var i=0;i<s.length;i++)n=((n<<5)-n+s.charCodeAt(i))|0;return String(n);}
  function load(name,optional){var f=new File(root+'/jsx/'+name+'.jsx');if(!f.exists){if(optional)return;fail('INSTALLATION_INCOMPLETE','설치 파일이 없습니다: '+name);}$.evalFile(f);}
- function readCatalog(){var userRoot=null,convertedRoot=null,locationFile=null,location=null,f=null,s,value,i,j,e,v;try{if(typeof Folder!=='undefined'&&Folder.userData&&Folder.userData.fsName)userRoot=Folder.userData.fsName+'/Contentrium/Preset';}catch(ignoreUserDataRoot){}if(userRoot){convertedRoot=userRoot+'/ConvertedLibrary';f=new File(convertedRoot+'/catalog.json');if((new File(userRoot+'/ConvertedLibrary.location.json')).exists||!f.exists){locationFile=new File(userRoot+'/ConvertedLibrary.location.json');if(locationFile.exists){locationFile.encoding='UTF-8';if(!locationFile.open('r'))fail('LIBRARY_LOCATION_UNAVAILABLE','사용자 변환 라이브러리 위치 파일을 읽을 수 없습니다.');s=locationFile.read();locationFile.close();location=parse(s);if(!location||location.schemaVersion!==1||location.product!=='Contentrium Preset'||typeof location.libraryRoot!=='string'||!location.libraryRoot)fail('LIBRARY_LOCATION_INVALID','사용자 변환 라이브러리 위치 파일이 올바르지 않습니다.');convertedRoot=location.libraryRoot;f=new File(convertedRoot+'/catalog.json');if(!f.exists)fail('CONVERTED_LIBRARY_MISSING','위치 파일에 등록된 변환 라이브러리를 찾을 수 없습니다.');}}if(f.exists){f.encoding='UTF-8';if(!f.open('r'))fail('CATALOG_UNAVAILABLE','사용자 변환 라이브러리 목록을 읽을 수 없습니다.');s=f.read();f.close();value=parse(s);if(!value||value.product!=='Contentrium Preset'||value.schemaVersion!==1||!array(value.entries))fail('CATALOG_INVALID','사용자 변환 라이브러리 목록 형식이 올바르지 않습니다.');libraryRoot=convertedRoot;for(i=0;i<value.entries.length;i++){e=value.entries[i];for(j=0;j<(e.variants||[]).length;j++){v=e.variants[j];if(v&&typeof v.recipe==='string'&&v.exactApplyVerified!==true){v.available=false;v.availabilityReason='exact-graph-runtime-not-integrated';}}}return value;}}f=new File(root+'/library/catalog.json');f.encoding='UTF-8';if(!f.open('r'))fail('CATALOG_UNAVAILABLE','프리셋 목록을 읽을 수 없습니다.');s=f.read();f.close();return parse(s);}
+ // Portable packs have a validated, data-only host index. Read a small batch
+ // when a variant is actually needed, including when opening an existing Edit.
+ var indexed=null,parts={},byId={},aliasIds={};
+ function jsonFile(f,limit){
+  if(!f.exists||f.length>limit)fail('CATALOG_INVALID','Missing or oversized library data');
+  f.encoding='UTF-8';if(!f.open('r'))fail('CATALOG_UNAVAILABLE','Cannot read library data');
+  try{return parse(f.read());}finally{f.close();}
+ }
+ function readIndex(){
+  var idx=jsonFile(new File(libraryRoot+'/host-data/index.json'),4194304),i,j,ids,a,rows=[];
+  if(idx.schemaVersion!==1||!array(idx.chunks)||!array(idx.groups)||idx.groups.length!==8||!array(idx.accepted))fail('CATALOG_INVALID','Invalid host index');
+  for(i=0;i<idx.chunks.length;i++){
+   ids=idx.chunks[i].split(',');
+   for(j=0;j<ids.length;j++){
+    if(!/^[a-f0-9]{1,32}$/.test(ids[j])||typeof parts['$'+ids[j]]!=='undefined')fail('CATALOG_INVALID','Duplicate or invalid portable ID');
+    parts['$'+ids[j]]=i;
+   }
+  }
+  for(i=0;i<idx.groups.length;i++)idx.groups[i]=idx.groups[i]?idx.groups[i].split(','):[];
+  for(i=0;i<idx.accepted.length;i++){
+   a=idx.accepted[i];
+   if(!array(a)||!/^cpr_[a-f0-9]{24}$/.test(a[0])||typeof parts['$'+a[1]]==='undefined')fail('CATALOG_INVALID','Invalid reference');
+   aliasIds['$'+a[0]]=a[1];
+   rows.push({id:a[0],type:1,recipe:'recipes/'+a[0]+'.cpr.json'});
+  }
+  indexed=idx;
+  return {entries:[{variants:rows}]};
+ }
+ function portable(id){
+  var key='$'+id,part=parts[key],a,i,row;
+  if(typeof part==='undefined')return null;
+  if(!byId[key]){
+   a=jsonFile(new File(libraryRoot+'/host-data/'+part+'.json'),4194304);
+   if(!array(a)||a.length>32)fail('CATALOG_INVALID','Invalid preset batch');
+   for(i=0;i<a.length;i++){
+    row=a[i];
+    if(!row.entry||!row.variant||row.variant.recipe||!row.variant.generator||parts['$'+row.variant.id]!==part)
+     fail('CATALOG_INVALID','Preset index mismatch');
+    byId['$'+row.variant.id]=row;
+   }
+  }
+  return byId[key];
+ }
+ function portableVariant(id){var row=portable(id);return row?row.variant:null;}
+ function readCatalog(){var userRoot=null,convertedRoot=null,locationFile=null,location=null,f=null,s,value,i,j,e,v;try{if(typeof Folder!=='undefined'&&Folder.userData&&Folder.userData.fsName)userRoot=Folder.userData.fsName+'/Contentrium/Preset';}catch(ignoreUserDataRoot){}if(userRoot){convertedRoot=userRoot+'/ConvertedLibrary';f=new File(convertedRoot+'/catalog.json');if((new File(userRoot+'/ConvertedLibrary.location.json')).exists||!f.exists){locationFile=new File(userRoot+'/ConvertedLibrary.location.json');if(locationFile.exists){locationFile.encoding='UTF-8';if(!locationFile.open('r'))fail('LIBRARY_LOCATION_UNAVAILABLE','사용자 변환 라이브러리 위치 파일을 읽을 수 없습니다.');s=locationFile.read();locationFile.close();location=parse(s);if(!location||location.schemaVersion!==1||location.product!=='Contentrium Preset'||typeof location.libraryRoot!=='string'||!location.libraryRoot)fail('LIBRARY_LOCATION_INVALID','사용자 변환 라이브러리 위치 파일이 올바르지 않습니다.');convertedRoot=location.libraryRoot;f=new File(convertedRoot+'/catalog.json');if(!f.exists)fail('CONVERTED_LIBRARY_MISSING','위치 파일에 등록된 변환 라이브러리를 찾을 수 없습니다.');}}if(f.exists){if(location&&location.portable===true){libraryRoot=convertedRoot;return readIndex();}f.encoding='UTF-8';if(!f.open('r'))fail('CATALOG_UNAVAILABLE','사용자 변환 라이브러리 목록을 읽을 수 없습니다.');s=f.read();f.close();value=parse(s);if(!value||value.product!=='Contentrium Preset'||value.schemaVersion!==1||!array(value.entries))fail('CATALOG_INVALID','사용자 변환 라이브러리 목록 형식이 올바르지 않습니다.');libraryRoot=convertedRoot;for(i=0;i<value.entries.length;i++){e=value.entries[i];for(j=0;j<(e.variants||[]).length;j++){v=e.variants[j];if(v&&typeof v.recipe==='string'&&v.exactApplyVerified!==true){v.available=false;v.availabilityReason='exact-graph-runtime-not-integrated';}}}return value;}}f=new File(root+'/library/catalog.json');f.encoding='UTF-8';if(!f.open('r'))fail('CATALOG_UNAVAILABLE','프리셋 목록을 읽을 수 없습니다.');s=f.read();f.close();return parse(s);}
  load('json-engine');load('presets');load('timeline-engine');load('animated-font-model');load('animated-font-engine');load('font-pack-engine');load('operation-engine');load('text-operation-engine');load('operation-model');load('operation-library');delete $.cpController;load('controller-engine',true);load('overlay-engine');load('audio-engine');load('precomp-engine');load('texture-engine');load('tools-engine');load('sequence-engine');load('workspace-engine');load('user-preset-engine');load('property-set-engine');load('color-engine');load('palette-engine');load('thumbnail-engine');
  // Authored packs contain validated vector data and exact content identities.
  $.cpFontPacks.configure({root:root,json:json,userRoot:String($.cpAudio.root).replace(/[\\\/]UserAudio[\\\/]?$/,'')+'/AnimatedFonts'});
@@ -23,6 +67,13 @@
  if($.cpPropertySets)$.cpPropertySets.configure({json:json,parse:parse,load:$.cpWorkspace.loadPropertySets,save:$.cpWorkspace.savePropertySets});
  var catalog=readCatalog(),session=$.cpFacadeSession||{clipboard:[],propertyClipboard:null,gestures:{},imports:{}},targetMap={};$.cpPresetLibraryRoot=libraryRoot;if($.cpPrecomp.configureCatalog)$.cpPrecomp.configureCatalog(catalog);
  $.cpOperationLibrary.configure({root:root,libraryRoot:libraryRoot,catalog:catalog});
+ $.cpPortableVariant=indexed?portableVariant:null;
+ if(indexed){
+  $.cpPresetBuilder.loadSourceProfiles(new File(libraryRoot+'/library/source-profiles.json'));
+  $.cpAudio.packRoot=libraryRoot+'/library/audio';
+ }else if(typeof Folder!=='undefined'&&Folder.userData&&Folder.userData.fsName){
+  $.cpPresetBuilder.loadSourceProfiles(new File(Folder.userData.fsName+'/Contentrium/Preset/source-profiles.json'));
+ }
  $.cpFacadeSession=session;
  session.conversionRequests=session.conversionRequests||[];session.conversionSerial=session.conversionSerial||0;
  var methods=['hostStatus','getState','applyPreset','setControl','removePreset','presetAction','propertyAction','getSettings','setSettings','getLibrary','libraryPreviewDestination','addLibraryFolder','removeLibraryFolder','importLibraryItem','replaceLibraryItem','prepareAudioImport','saveLibraryPreset','describeLibraryPreset','removeLibraryItem','toolAction','endUndoGroup','enumerateFonts'];
@@ -31,7 +82,7 @@
  session.paletteScopes=session.paletteScopes||[];session.paletteSerial=session.paletteSerial||0;var paletteTargets={};
  $.cpPalette.configure($.cpPalette.fileAdapter({json:json,parse:parse,base:function(){return Folder.userData.fsName+'/Contentrium/Preset';}}));
  function comp(){var c=app.project&&app.project.activeItem;if(!(c instanceof CompItem))fail('NO_COMPOSITION','컴포지션을 열어주세요.');return c;}
- function find(id){for(var i=0;i<catalog.entries.length;i++)for(var j=0;j<catalog.entries[i].variants.length;j++)if(catalog.entries[i].variants[j].id===id)return{entry:catalog.entries[i],variant:catalog.entries[i].variants[j]};fail('PRESET_NOT_FOUND','프리셋을 찾을 수 없습니다.');}
+ function find(id){if(indexed){var match=portable(id);if(match)return match;}for(var i=0;i<catalog.entries.length;i++)for(var j=0;j<catalog.entries[i].variants.length;j++)if(catalog.entries[i].variants[j].id===id)return{entry:catalog.entries[i],variant:catalog.entries[i].variants[j]};fail('PRESET_NOT_FOUND','프리셋을 찾을 수 없습니다.');}
  function label(id){try{var f=find(id);return f.entry.name+(f.variant.name!==f.entry.name?' / '+f.variant.name:'');}catch(e){return String(id);}}
  function selected(c){var result=[],layers=c.selectedLayers;for(var i=0;i<layers.length;i++)result.push(layers[i]);return result;}
  function layerById(c,id){for(var i=1;i<=c.numLayers;i++)if(String(c.layer(i).id)===String(id))return c.layer(i);fail('LAYER_CHANGED','선택한 레이어가 변경되었습니다.');}
@@ -73,6 +124,7 @@
  // of repeated objects on AE's UI thread. The catalog is immutable for this engine.
  var optionGroups=null,operationOptions=null;
  function applyOptions(compact){
+  if(indexed){if(compact)return {groups:indexed.groups,operations:{}};optionGroups=indexed.groups;operationOptions={};}
   var i,j,v,m,g,generic,traits,timing,audio,texture,by={},groups;
   if(!optionGroups){
    groups=[[],[],[],[],[],[],[],[]];operationOptions={};
@@ -283,7 +335,7 @@
    }
   }catch(error){errors.push({layerId:ls[i].id,code:error.code||'HOST_ERROR',message:String(error.message||error)});}
   var operations=$.cpOperationModel.state(ls);
-  for(i=0;i<operations.applied.length;i++){var op=operations.applied[i];op.variantId=$.cpOperationLibrary.variantId(op.variantId)||op.variantId;applied.push(op);}
+  for(i=0;i<operations.applied.length;i++){var op=operations.applied[i];op.variantId=$.cpOperationLibrary.variantId(op.variantId)||op.variantId;op.variantId=aliasIds["$"+op.variantId]||op.variantId;applied.push(op);}
   for(i=0;i<operations.controls.length;i++){operations.controls[i].requiresRevision=true;raw.push(operations.controls[i]);}
   for(i=0;i<operations.errors.length;i++)errors.push(operations.errors[i]);
   ordinaryControlOccurrences(raw,applied);
@@ -359,6 +411,20 @@
    return{appliedLayers:targets.length,receipts:receipts,variantId:variant.id,instanceId:result?result.instanceId:null,warnings:result?(result.warnings||[]):[],missingAudio:result?(result.missingAudio||[]):[]};
   });
  }
+ function singleNativePrecompControl(c,options){
+  var match=/^precomp:(\d+):pc:(\d+):native\d+$/.exec(String(options.id||'')),layers,layer,controls,instances,i,d;
+  if(!match||match[1]!==match[2])return null;
+  layers=selected(c);if(layers.length!==1||String(layers[0].id)!==match[1])return null;
+  layer=layers[0];instances=$.cpPrecomp.instances(layer);if(instances.length!==1)return null;
+  controls=$.cpPrecomp.controls([layer]);
+  for(i=0;i<controls.length;i++){
+   d=controls[i];if('precomp:'+layer.id+':'+d.id!==options.id)continue;
+   if((d.type!=='slider'&&d.type!=='number')||typeof d.value!=='number'||!isFinite(d.value))return null;
+   d.enabled=d.enabled!==false&&!layer.locked;d.mixed=false;
+   return{comp:c,definition:d,targets:[{kind:'precomp',layerId:layer.id,localId:d.id,instanceId:instances[0].instanceId,publicId:options.id}]};
+  }
+  return null;
+ }
  function controlTargets(options){var c=comp();guard(options.context,c);var state=getState(),definition=null;for(var i=0;i<state.controls.length;i++)if(state.controls[i].id===options.id)definition=state.controls[i];if(!definition||!targetMap[options.id])fail('CONTROL_NOT_FOUND','컨트롤 또는 선택 항목이 변경되었습니다.');return{comp:c,definition:definition,targets:targetMap[options.id]};}
  function operationBackend(layer,id){var rows=$.cpOperations.instances(layer);for(var i=0;i<rows.length;i++)if(rows[i].instanceId===id)return rows[i].document.textApplication?$.cpTextOperations:$.cpOperations;fail('OPERATION_NOT_FOUND','선택한 프리셋 인스턴스가 없습니다.');}
  function operationTarget(t){return t.kind==='operation-control'||t.kind==='operation-group'||t.kind==='operation-marker';}
@@ -371,7 +437,7 @@
  function sum(base,delta){if(array(base)&&array(delta)&&base.length===delta.length){var out=[];for(var i=0;i<base.length;i++)out.push(sum(base[i],delta[i]));return out;}if(typeof base==='number'&&typeof delta==='number')return base+delta;fail('RELATIVE_VALUE_UNAVAILABLE','이 속성은 상대값 입력을 지원하지 않습니다.');}
  function setControl(options){
   if(typeof options.id==='string'&&options.id.indexOf('palette:')===0)return paletteAction({action:'apply',id:options.id,value:options.value,context:options.context,expectedRevision:options.expectedRevision});
-  var found=controlTargets(options),targets=found.targets,d=found.definition,c=found.comp,before=[],after=[],snapshots=[],forceWrite=false,i,gesture=options.undoGroupId,g=null,signature=json(context(c));
+  var fastComp=comp();guard(options.context,fastComp);var found=singleNativePrecompControl(fastComp,options)||controlTargets(options),targets=found.targets,d=found.definition,c=found.comp,before=[],after=[],snapshots=[],forceWrite=false,i,gesture=options.undoGroupId,g=null,signature=json(context(c));
   var operationWrite=false;for(i=0;i<targets.length;i++)if(operationTarget(targets[i]))operationWrite=true;
   for(i=0;i<targets.length;i++)if(targets[i].kind==='animated-font-recovery')fail('GLYPH_ACTION_UNAVAILABLE','Use the explicit marker Reset action.');
   var glyphWrite=false,glyphRevision=projectRevision();for(i=0;i<targets.length;i++)if(targets[i].kind==='animated-font')glyphWrite=true;if(glyphWrite)glyphGuard(options,c);

@@ -9,7 +9,7 @@ function Safe-Name([string]$Name) {
     foreach ($part in $Name.Split('/')) {
         if (-not $part -or $part -in @('.','..') -or $part -match '[. ]$' -or $part -match '^(?i:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)') { throw 'Unsafe ZIP path' }
     }
-    if ($Name -notmatch '^(?:contentrium-pack\.json|catalog\.json|recipes/cpr_[a-f0-9]{24}\.cpr\.json|previews/cpr_[a-f0-9]{24}\.webm|operations/(?:index\.json|text-index\.json|cpr_[a-f0-9]{24}\.operations\.json)|sounds/.+\.wav)$') { throw 'Unsupported pack file' }
+    if ($Name -notmatch '^(?:contentrium-pack\.json|catalog\.json|preferences\.json|library/(?:catalog\.json|preview-(?:media|profiles)\.json|source-profiles\.json|previews/[0-9a-f]{1,32}\.webm|audio/(?:library\.json|[A-Za-z0-9][A-Za-z0-9._ -]*\.wav))|recipes/cpr_[a-f0-9]{24}\.cpr\.json|previews/cpr_[a-f0-9]{24}\.webm|operations/(?:index\.json|text-index\.json|cpr_[a-f0-9]{24}\.operations\.json)|sounds/.+\.wav)$') { throw 'Unsupported pack file' }
 }
 if ($job.mode -eq 'build') {
     $manifestText = [IO.File]::ReadAllText($job.manifest)
@@ -24,7 +24,20 @@ if ($job.mode -eq 'build') {
             foreach ($file in $job.sources) {
                 Safe-Name $file.path
                 $inputStream = [IO.File]::OpenRead($file.source)
-                try { $outputStream = $zip.CreateEntry($file.path, [IO.Compression.CompressionLevel]::Fastest).Open(); try { $inputStream.CopyTo($outputStream) } finally { $outputStream.Dispose() } } finally { $inputStream.Dispose() }
+                try { $outputStream = $zip.CreateEntry($file.path, [IO.Compression.CompressionLevel]::Fastest).Open(); try {
+                    if ($job.verify) {
+                        if (-not $copyBuffer) { $copyBuffer=New-Object byte[] 1048576 }
+                        $builderHash=[Security.Cryptography.SHA256]::Create()
+                        try {
+                            while (($n=$inputStream.Read($copyBuffer,0,$copyBuffer.Length)) -gt 0) {
+                                $outputStream.Write($copyBuffer,0,$n)
+                                $null=$builderHash.TransformBlock($copyBuffer,0,$n,$copyBuffer,0)
+                            }
+                            $null=$builderHash.TransformFinalBlock($copyBuffer,0,0)
+                            if ([BitConverter]::ToString($builderHash.Hash).Replace('-','').ToLowerInvariant() -cne $file.sha256) { throw 'Installed pack changed during export' }
+                        } finally { $builderHash.Dispose() }
+                    } else { $inputStream.CopyTo($outputStream) }
+                } finally { $outputStream.Dispose() } } finally { $inputStream.Dispose() }
                 $count++; $bytes += $file.size
                 if ($count % 100 -eq 0) { Write-ProgressFile @{phase='compress';files=$count;bytes=$bytes;total=$manifest.totalBytes} }
             }

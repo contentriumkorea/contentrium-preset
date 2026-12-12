@@ -56,7 +56,7 @@
       });
     });
   }
-  function readConvertedCatalog(appData,fsApi,pathApi){
+  function readConvertedCatalog(appData,fsApi,pathApi,packManager){
     if(typeof appData!=='string'||!appData||!fsApi||!pathApi)return null;
     var presetRoot=pathApi.join(appData,'Contentrium','Preset'),root=pathApi.join(presetRoot,'ConvertedLibrary'),file=pathApi.join(root,'catalog.json');
     if(fsApi.existsSync(pathApi.join(presetRoot,'ConvertedLibrary.location.json'))||!fsApi.existsSync(file)){
@@ -69,8 +69,16 @@
     }
     var catalog=JSON.parse(fsApi.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
     if(!catalog||catalog.product!=='Contentrium Preset'||catalog.schemaVersion!==1||!Array.isArray(catalog.entries))throw new Error('사용자 변환 라이브러리 카탈로그 형식이 올바르지 않습니다.');
+    var pack=null;
+    if(location&&location.packId&&location.manifestSha256){
+      var manager=packManager||(typeof require==='function'&&require('./preset-packs/manager.cjs'));
+      if(!manager)throw Error('팩 관리자 모듈을 찾지 못했습니다.');
+      pack=manager.readPanelPack(appData,catalog);
+      if(pathApi.resolve(pack.root)!==pathApi.resolve(root))throw Error('팩 위치가 변경되었습니다. 패널을 다시 여세요.');
+      catalog=pack.catalog;
+    }
     catalog.entries.forEach(function(entry){(entry.variants||[]).forEach(function(variant){if(variant&&typeof variant.recipe==='string'&&variant.exactApplyVerified!==true){variant.available=false;variant.availabilityReason='exact-graph-runtime-not-integrated';if(/^cpr_[a-f0-9]{24}$/.test(String(variant.id))&&fsApi.existsSync(pathApi.join(root,'previews',variant.id+'.webm')))variant.renderedPreview='contentrium-library://'+variant.id;}});});
-    return{catalog:catalog,root:root,file:file};
+    return{catalog:catalog,root:root,file:file,pack:pack};
   }
   function availabilityText(variant){return variant&&variant.recipe&&variant.availabilityReason==='exact-graph-runtime-not-integrated'?'레시피 연결됨 · 적용 엔진 연결 중':'애니메이션 준비 중';}
   function attachOperationCapabilities(entries,host){
@@ -250,6 +258,7 @@
     return hostQueue(method, payload, requestOptions);
   }
   function variantType(variant) {
+    if(variant.type===11&&variant.generator&&variant.generator.kind==='precomp'&&variant.generator.independent===true)return 10;
     return Number(variant.type != null ? variant.type : variant.item && variant.item.type);
   }
   function defaultVariant(entry, selected) {
@@ -446,6 +455,8 @@
       welcomeScheduled = false,
       builtInEntries = [],
       convertedLibraryRoot = null,
+      portablePreviewRoot = null,
+      rememberPackEdit = null,
       catalogIdMigration = {},
       fontEntries = [],
       personalEntries = [],
@@ -624,6 +635,7 @@
           lastSharedRevision=sharedRevision;
         }
         saveLibraryCache();
+        return true;
       } catch (error) {
         status('패널 설정을 저장하지 못했습니다. ' + error.message, 'error');
       }
@@ -909,7 +921,10 @@
     }
     function setLabel(key, label) {
       if (label) labels[key] = label;
-      else delete labels[key];
+      else {
+        delete labels[key];
+        if(rememberPackEdit)rememberPackEdit([],key);
+      }
       sharedRevision++;
       saveUI();
       renderTree();
@@ -970,7 +985,9 @@
       });
     }
     function toggleFavorite(entry) {
-      favorites.has(entry.id) ? favorites.delete(entry.id) : favorites.add(entry.id);
+      if(favorites.delete(entry.id)){
+        if(rememberPackEdit)rememberPackEdit([entry.id]);
+      }else favorites.add(entry.id);
       sharedRevision++;
       saveUI();
       renderTree();
@@ -1065,6 +1082,7 @@
                   members.forEach(function (e) {
                     favorites.delete(e.id);
                   });
+                  if(rememberPackEdit)rememberPackEdit(members.map(function(e){return e.id;}));
                   sharedRevision++;
                   saveUI();
                   renderGrid();
@@ -1910,7 +1928,7 @@
           }
           if (connected && result.audioRoot && scope.ContentriumPreviewAudioSource && scope.ContentriumPreview) {
             try {
-              var audioOptions={audioRoot:result.audioRoot,extensionPath:scope.__adobe_cep__.getSystemPath('extension'),leases:fileLeases};
+              var audioOptions={audioRoot:result.audioRoot,extensionPath:portablePreviewRoot?nodeRequire('url').pathToFileURL(portablePreviewRoot).href:scope.__adobe_cep__.getSystemPath('extension'),leases:fileLeases};
               if(scope.ContentriumPreviewAudioPreparer)previewAudioPreparer=scope.ContentriumPreviewAudioPreparer.createPreparer(audioOptions);
               previewAudioResolver=scope.ContentriumPreviewAudioSource.createResolver(Object.assign({},audioOptions,{preparer:previewAudioPreparer}));
               scope.ContentriumPreview.setAudioResolver(previewAudioResolver);
@@ -1941,14 +1959,50 @@
     function loadCatalog() {
       var nodeRequire=typeof require==='function'?require:scope.cep_node&&scope.cep_node.require,catalogPromise=null;
       catalogIdMigration={};
+      var profile=null,manager=null,restoreRecord=null;
+      function restorePreferences(incoming) {
+        var key='contentrium-preset.pack.v1.'+profile.id,slot=key+'.'+panelSlot;
+        function read(k){try{return JSON.parse(localStorage.getItem(k)||'{}')||{};}catch(ignore){return {};}}
+        var previous=read(key),layout=read(slot);
+        var ownedIds=new Set(builtInEntries.map(function(e){return e.id;}));
+        rememberPackEdit=function(ids,label){
+          try{
+            var record=read(key);
+            record.favorites=Array.from(new Set((record.favorites||[]).concat(ids.filter(function(id){return ownedIds.has(id);}))));
+            if(label){record.labels=record.labels||{};record.labels[label]=true;}
+            localStorage.setItem(key,JSON.stringify(record));
+          }catch(error){status('팩 변경 사항을 기록하지 못했습니다. '+error.message,'error');}
+        };
+        previous.layout=!!layout.layout;
+        previous.selectedVariants=layout.selectedVariants||{};
+        var current=Object.assign({},persisted,{labels:labels,selectedVariants:usingFilteredSelection?defaultBrowseState.selectedVariants:selectedVariants});
+        var result=manager.mergePreferences(current,incoming,previous,profile.aliases);
+        var ui=result.ui,next=result.history;
+        restoreRecord=function(){
+          localStorage.setItem(key,JSON.stringify({favorites:next.favorites,labels:next.labels}));
+          localStorage.setItem(slot,JSON.stringify({layout:true,selectedVariants:next.selectedVariants}));
+        };
+        persisted=ui;labels=ui.labels;category=ui.category||'';focusFolder=ui.focusFolder||'';
+        selectedVariants=ui.selectedVariants;labelFilters=(ui.labelFilters||[]).slice();labelFilter=labelFilters[0]||'';
+        favoritesOnly=ui.favoritesOnly===true;
+        usingFilteredSelection=false;defaultBrowseState=null;
+        if(ui.gridSize){$('thumbnail-size').value=ui.gridSize;document.documentElement.style.setProperty('--card-width',Number(ui.gridSize)+'px');}
+        if(ui.treeWidth&&/^\d+px$/.test(ui.treeWidth))document.documentElement.style.setProperty('--tree-width',ui.treeWidth);
+        $('favorites-toggle').classList.toggle('active',favoritesOnly);
+        $('favorites-toggle').setAttribute('aria-pressed',String(favoritesOnly));
+      }
       if(scope.__adobe_cep__&&nodeRequire){
         try{
           var processApi=nodeRequire('process'),pathApi=nodeRequire('path'),fsApi=nodeRequire('fs'),appData=processApi.env&&processApi.env.APPDATA;
           if(!appData)appData=pathApi.join(nodeRequire('os').homedir(),'AppData','Roaming');
-          var converted=readConvertedCatalog(appData,fsApi,pathApi);
+          if(scope.ContentriumPresetPacks&&fsApi.existsSync(pathApi.join(appData,'Contentrium','Preset','ConvertedLibrary.location.json')))
+            manager=scope.ContentriumPresetPacks.modules(nodeRequire);
+          var converted=readConvertedCatalog(appData,fsApi,pathApi,manager);
           if(converted){
             convertedLibraryRoot=converted.root;
-            if(scope.ContentriumPreview&&scope.ContentriumPreview.setConvertedLibraryRoot)scope.ContentriumPreview.setConvertedLibraryRoot(convertedLibraryRoot);
+            profile=converted.pack;
+            portablePreviewRoot=profile&&profile.aliases?converted.root:null;
+            if(scope.ContentriumPreview&&scope.ContentriumPreview.setConvertedLibraryRoot)scope.ContentriumPreview.setConvertedLibraryRoot(convertedLibraryRoot,!!portablePreviewRoot);
             try{var extensionRoot=decodeURI(scope.__adobe_cep__.getSystemPath('extension'));if(/^file:/i.test(extensionRoot))extensionRoot=nodeRequire('url').fileURLToPath(extensionRoot);var previousFile=pathApi.join(extensionRoot,'library','catalog.json');if(fsApi.existsSync(previousFile)){var previousCatalog=JSON.parse(fsApi.readFileSync(previousFile,'utf8').replace(/^\uFEFF/,''));catalogIdMigration=mapCatalogIds(previousCatalog.entries,converted.catalog.entries);}}catch(ignoreCatalogMigration){}
             catalogPromise=Promise.resolve(converted.catalog);
           }
@@ -1982,6 +2036,16 @@
               return e.id;
             }),
           );
+          rememberPackEdit=null;
+          if(profile&&manager){
+            var incoming=profile.preferences;
+            if(!incoming){
+              var defaults=builtInEntries.filter(function(e){return e.favorite===true;}).map(function(e){return e.id;});
+              if(defaults.length&&!Array.isArray(persisted.favorites))incoming={favorites:defaults,labels:{},selectedVariants:{},expanded:persisted.expanded||[''].concat(Array.from(new Set(builtInEntries.map(function(e){return e.category[0];}).filter(Boolean)))),
+                category:'',focusFolder:'',gridSize:'190',treeWidth:'',favoritesOnly:false,labelFilters:[]};
+            }
+            if(incoming)restorePreferences(incoming);
+          }
           favorites = new Set(retainCatalogFavorites(persisted.favorites,builtInEntries));
           sharedRevision++;
           expanded = new Set(
@@ -1996,7 +2060,7 @@
           validateCategories();
           if (selectedId && !valid.has(selectedId)) selectedId = null;
           resetFilterSelection();
-          saveUI();
+          if(saveUI()&&restoreRecord)restoreRecord();
           renderTree();
           renderGrid();
           renderFooter();
@@ -2103,12 +2167,7 @@
     $('refresh').onclick = function () {
       if(hostQueue&&hostQueue.isWaitingLate()){status('이전 AE 작업의 응답을 기다리고 있습니다.','error');return;}
       if(hostQueue&&hostQueue.isSuspended())hostQueue.resumeAfterHostDialog();
-      persisted = {
-        favorites: Array.from(favorites),
-        expanded: Array.from(expanded),
-        selectedVariants: selectedVariants,
-        category: category,
-      };
+      saveUI();
       loadCatalog();
       connectHost();
     };
@@ -2231,7 +2290,10 @@
       onLibrary: receiveLibrary,
     });
     workspaceUI.init();
-    if(scope.ContentriumPresetPacks)scope.ContentriumPresetPacks.mount($('preset-pack-open'));
+    if(scope.ContentriumPresetPacks)scope.ContentriumPresetPacks.mount($('preset-pack-open'),{snapshot:function(){
+      if(!saveUI())throw Error('패널 설정을 읽지 못했습니다.');
+      return {root:convertedLibraryRoot,ui:JSON.parse(JSON.stringify(persisted))};
+    }});
     if(helperTool){document.body.classList.add('helper-window');document.body.dataset.tool=helperTool;selectTab('tools',true);}
     document.addEventListener('focusout', function (event) {
       if (event.target.closest && event.target.closest('#editor-controls'))

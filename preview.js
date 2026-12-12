@@ -1,6 +1,6 @@
 (function(scope){
  'use strict';
- var cards=[],videos=[],frame=0,last=0,observer=null,profiles={},loading=null,images={},convertedLibraryRoot=null,W=400,H=225,HOLD=.6,playbackActive=true,pausedAt=null;
+ var cards=[],videos=[],frame=0,last=0,observer=null,profiles={},loading=null,images={},convertedLibraryRoot=null,portableRoot=false,W=400,H=225,HOLD=.6,playbackActive=true,pausedAt=null;
  var audioResolver=null,audioSelection=null,audioSlot=null,audioGeneration=0,audioFocused=true,audioHooks=[],audioListener=null,audioNotification=null,audioState={status:'disabled',variantId:null,missing:[],message:''};
  function getAudioState(){return Object.assign({},audioState,{missing:audioState.missing.slice(),playing:!!(audioSlot&&audioSlot.audio&&!audioSlot.audio.paused&&audioAllowed(audioSlot))});}
  function notifyAudio(){if(!audioListener)return;var value=getAudioState(),signature=JSON.stringify(value);if(signature===audioNotification)return;audioNotification=signature;try{audioListener(value);}catch(ignore){}}
@@ -112,9 +112,13 @@
   return images[path]&&images[path].ready?images[path].image:null;
  }
  function imageBox(image){var ratio=(360*W/1280)/Math.max(image.width,image.height);return{x:(W-image.width*ratio)/2,y:(H-image.height*ratio)/2,width:image.width*ratio,height:image.height*ratio};}
- function setConvertedLibraryRoot(root){if(root===null||root===''){convertedLibraryRoot=null;return null;}if(typeof root!=='string')throw new Error('Converted preview root must be a local directory');convertedLibraryRoot=root;return convertedLibraryRoot;}
+ function setConvertedLibraryRoot(root,portable){portableRoot=!!portable;if(root===null||root===''){convertedLibraryRoot=null;return null;}if(typeof root!=='string')throw new Error('Converted preview root must be a local directory');convertedLibraryRoot=root;return convertedLibraryRoot;}
  function convertedLibrarySource(reference){var match=/^contentrium-library:\/\/(cpr_[a-f0-9]{24})$/.exec(reference),req=typeof require==='function'?require:(scope.cep_node&&scope.cep_node.require);if(!match)throw new Error('Converted preview reference is invalid');if(!convertedLibraryRoot)throw new Error('Converted preview library is not configured');if(!req)throw new Error('Converted previews require local CEP file access');var pathApi=req('path'),urlApi=req('url');return urlApi.pathToFileURL(pathApi.join(convertedLibraryRoot,'previews',match[1]+'.webm')).href;}
- function renderedSource(variant){var path=variant.renderedPreview;if(path==null)return null;if(typeof path!=='string')throw new Error('Rendered preview path is invalid');if(path.indexOf('contentrium-library://')===0)return convertedLibrarySource(path);if(!/\.(webm|mp4)$/i.test(path)||/^(?:[a-z][a-z0-9+.-]*:|[\\/])/i.test(path)||path.replace(/\\/g,'/').split('/').indexOf('..')!==-1)throw new Error('Rendered preview requires a local relative video path');return path.replace(/\\/g,'/').split('/').map(encodeURIComponent).join('/');}
+ function renderedSource(variant){var path=variant.renderedPreview;if(path==null)return null;if(typeof path!=='string')throw new Error('Rendered preview path is invalid');if(path.indexOf('contentrium-library://')===0)return convertedLibrarySource(path);
+  if(portableRoot&&convertedLibraryRoot&&/^library\/previews\/[a-f0-9]{1,32}\.webm$/.test(path)){
+   var req=typeof require==='function'?require:scope.cep_node.require;
+   return req('url').pathToFileURL(req('path').join(convertedLibraryRoot,path)).href;
+  }if(!/\.(webm|mp4)$/i.test(path)||/^(?:[a-z][a-z0-9+.-]*:|[\\/])/i.test(path)||path.replace(/\\/g,'/').split('/').indexOf('..')!==-1)throw new Error('Rendered preview requires a local relative video path');return path.replace(/\\/g,'/').split('/').map(encodeURIComponent).join('/');}
  function interpolateRows(rows,progress,times){
   if(!Array.isArray(rows)||!rows.length)throw new Error('Preview samples required');
   var at=clamp(progress)*(rows.length-1),lo=Math.floor(at),hi=Math.min(lo+1,rows.length-1),fraction=at-lo;

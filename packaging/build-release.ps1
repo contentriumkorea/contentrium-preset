@@ -2,7 +2,7 @@
 param(
     [string]$PayloadRoot,
     [string]$Output,
-    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$')][string]$Version = '1.3.1',
+    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$')][string]$Version = '1.3.2',
     [switch]$ValidateOnly
 )
 $ErrorActionPreference = 'Stop'

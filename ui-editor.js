@@ -42,7 +42,7 @@
       try { run.pending = config.payload(number, run.id, !!relative); }
       catch (error) { config.error(error); return; }
       clearTimeout(run.timer);
-      run.timer = setTimeout(function () { flush(run); }, 45);
+      run.timer = setTimeout(function () { flush(run); }, 120);
     }
     function end() {
       var run = current;
@@ -100,6 +100,14 @@
     if (/^(twod|threed)/.test(t)) return 'point';
     return t;
   }
+  function sliderBounds(control) {
+    var min = control.sliderMin != null ? control.sliderMin : control.min;
+    var max = control.sliderMax != null ? control.sliderMax : control.max;
+    var value = Number(control.value);
+    if (Number.isFinite(value) && value > max) max = Math.min(control.max, value + Math.max(1, Math.abs(value) * 0.5));
+    if (Number.isFinite(value) && value < min) min = Math.max(control.min, value - Math.max(1, Math.abs(value) * 0.5));
+    return {min:min,max:max};
+  }
   function optionsOf(control) {
     return (control.options || []).map(function (o, i) {
       return typeof o === 'object'
@@ -118,6 +126,10 @@
       : value;
   }
   function create(config) {
+    if (scope.__adobe_cep__ && typeof scope.__adobe_cep__.registerKeyEventsInterest === 'function') {
+      try { scope.__adobe_cep__.registerKeyEventsInterest(JSON.stringify([{keyCode:13}])); }
+      catch (ignoreKeyRegistration) {}
+    }
     var state = null,
       fonts = null,
       fontsAvailable = null,
@@ -125,8 +137,18 @@
       pickerPending = false,
       expressionWarningRegion = null,
       collapsed = {},
+      sliderRanges = new Map(),
       activeGestureControllers = new Set(), activePointerStops = new Set(), pendingWrites = new Set(), errorSerial = 0;
     var mediaUI = scope.ContentriumMedia && scope.ContentriumMedia.create(config);
+    function stableSliderBounds(control) {
+      var bounds = sliderBounds(control), previous = sliderRanges.get(control.id);
+      if (previous) {
+        bounds.min = Math.max(control.min, Math.min(bounds.min, previous.min));
+        bounds.max = Math.min(control.max, Math.max(bounds.max, previous.max));
+      }
+      sliderRanges.set(control.id, bounds);
+      return bounds;
+    }
     function error(e) {
       errorSerial++;
       config.status(e.message || String(e), 'error');
@@ -324,7 +346,7 @@
           undoGroupId: group,
           context: core.contextPayload(state),
         };
-        if(control.requiresRevision)resultPayload.expectedRevision=state&&state.projectRevision;
+        if (control.requiresRevision) resultPayload.expectedRevision = state && state.projectRevision;
         return resultPayload;
       }
       function commit(text, group) {
@@ -360,8 +382,12 @@
       }
       input.onkeydown = function (event) {
         if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
           input.blur();
         } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
           dirty = false;
           input.value = precision === undefined ? (control.mixed ? '' : value) : display();
           input.blur();
@@ -392,8 +418,9 @@
         input.disabled = control.disabled === true || control.enabled === false;
         var range = parent.querySelector('input[type="range"]');
         if (range) {
-          range.min = next.sliderMin != null ? next.sliderMin : next.min;
-          range.max = next.sliderMax != null ? next.sliderMax : next.max;
+          var bounds = stableSliderBounds(next);
+          range.min = bounds.min;
+          range.max = bounds.max;
           range.step = next.step || 'any';
           range.value = value;
           range.disabled = input.disabled;
@@ -549,8 +576,9 @@
         ) {
           slider = el('input');
           slider.type = 'range';
-          slider.min = control.sliderMin != null ? control.sliderMin : control.min;
-          slider.max = control.sliderMax != null ? control.sliderMax : control.max;
+          var bounds = stableSliderBounds(control);
+          slider.min = bounds.min;
+          slider.max = bounds.max;
           slider.step = control.step || 'any';
           slider.value = control.value;
           slider.disabled = control.enabled === false || control.disabled === true || scalar.invalid;
@@ -617,15 +645,22 @@
         label.title = '좌우 드래그로 변경 · Shift: 정밀 · Ctrl: 빠르게';
         label.onpointerdown = function (e) {
           var current = scalar.currentControl();
-          if (e.button !== 0 || scalar.input.disabled || scalar.invalid) return;
+          if ((e.button !== 0 && e.button !== 1) || scalar.input.disabled || scalar.invalid) return;
           e.preventDefault();
           var start = e.clientX,
             base = current.mixed ? 0 : scalar.interactionValue(),
             step = type === 'time' ? scalar.currentDefinition().frameDuration || 0.01 : Number(current.step) || 1;
+          if (type !== 'time' && current.min != null && current.max != null) {
+            var dragBounds = stableSliderBounds(current);
+            step = Math.max(step, (dragBounds.max - dragBounds.min) / 500);
+          }
           scrub.start();
           function move(m) {
             var delta = (m.clientX - start) * step * (m.shiftKey ? 0.1 : m.ctrlKey ? 10 : 1);
-            scrub.change(base + delta, !!current.mixed);
+            var next = base + delta;
+            if (!current.mixed && current.min != null) next = Math.max(current.min, next);
+            if (!current.mixed && current.max != null) next = Math.min(current.max, next);
+            scrub.change(next, !!current.mixed);
           }
           function stop() {
             document.removeEventListener('pointermove', move);
@@ -879,6 +914,7 @@
       });
     }
     function render(next) {
+      if (state && next && state.context && next.context && state.context.projectToken !== next.context.projectToken) sliderRanges.clear();
       state = next;
       if (!state) {
         config.root.textContent = 'After Effects에서 레이어를 선택하세요.';
@@ -912,6 +948,9 @@
         config.root.appendChild(el('div', 'editor-empty', '컴포지션에서 레이어를 선택하세요.'));
         return;
       }
+      config.root.appendChild(button('앵커 중앙', function () {
+        return invoke('toolAction', {tool:'anchor', action:'move', params:{x:0,y:0,mode:'modifyKeyframes'}});
+      }, config.supports('toolAction')));
       var groups = {},
         groupIds = {};
       function groupContainer(parts, metadata, parentRoot) {

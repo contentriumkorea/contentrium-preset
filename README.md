@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/cover.svg" alt="Contentrium Preset — 작은 본체와 나만의 프리셋 팩" width="100%"></p>
 <h1 align="center">Contentrium Preset</h1>
 <p align="center"><strong>본체는 가볍게, 프리셋은 따로.</strong><br>After Effects에서 프리셋을 탐색하고 적용·편집하는 패널입니다.</p>
-<p align="center"><a href="https://github.com/contentriumkorea/contentrium-preset/releases/latest"><img src="https://img.shields.io/badge/version-1.3.1-2269ed" alt="Version 1.3.1"></a> <img src="https://img.shields.io/badge/verified-Windows_11_%C2%B7_AE_2026-34415b" alt="Windows 11 and AE 2026"> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-317a5c" alt="MIT license"></a></p>
+<p align="center"><a href="https://github.com/contentriumkorea/contentrium-preset/releases/latest"><img src="https://img.shields.io/badge/version-1.3.2-2269ed" alt="Version 1.3.2"></a> <img src="https://img.shields.io/badge/verified-Windows_11_%C2%B7_AE_2026-34415b" alt="Windows 11 and AE 2026"> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-317a5c" alt="MIT license"></a></p>
 <p align="center"><a href="#빠르게-시작하기">설치하기</a> · <a href="https://github.com/contentriumkorea/contentrium-preset/releases/latest">다운로드</a> · <a href="#사용-모습">사용 모습</a> · <a href="docs/user-guide.md">상세 안내</a></p>
 
 ---
@@ -16,12 +16,11 @@
 
 [상세 설치 및 업데이트 안내 →](docs/user-guide.md)
 
-## 1.3.1 변경 사항
+## 1.3.2 변경 사항
 
-AE 27에서 한글과 영문을 편집하는 동안 패널이 글자 색상을 자동으로 읽지 않도록 바꿨습니다. 색상을 조정할 때는 Edit 패널을 클릭하면 현재 값이 표시됩니다. 패널을 다시 열 때 중복 로딩을 줄이고, 일부 페이드의 IN과 OUT을 함께 적용할 때 발생하던 오류를 수정했습니다.
+설정이 들어 있는 개인 팩을 다른 Windows PC에 등록하면 즐겨찾기, 펼친 폴더, 색상 라벨, 선택한 변형과 보기 설정이 복원됩니다. 이 컴퓨터에 저장한 즐겨찾기는 유지하며 같은 항목은 한 번만 표시합니다. 같은 팩을 업데이트할 때 직접 해제한 별표는 다시 켜지지 않습니다.
 
-기존 팩과 즐겨찾기는 그대로 사용합니다. 이 버전에서 적용 가능한 변형의 범위는 기존 팩과 같습니다. [검증 범위](docs/verification.md)
-
+등록한 팩에서 설정을 바꿨다면 **프리셋 팩 ZIP 관리 → 내보내기**로 새 ZIP을 만드세요. 원본 파일은 그대로 두고 선택한 팩과 설정을 함께 저장합니다. [옮기는 방법](docs/user-guide.md)과 [검증 범위](docs/verification.md)를 확인하세요.
 ## 세 가지 작업을 한곳에서
 
 | 01 · 프리셋 탐색 | 02 · 적용과 편집 | 03 · 팩 별도 관리 |
@@ -56,7 +55,7 @@ AE 27에서 한글과 영문을 편집하는 동안 패널이 글자 색상을 �
 ## 이렇게 사용하세요
 
 ```text
-프리셋 팩 ZIP 등록 → ZIP 선택 → 등록 완료 → AE 재시작
+프리셋 팩 ZIP 관리 → ZIP 선택 → 등록 → AE 재시작
 Browse에서 탐색 → 지원되는 프리셋 적용 → Edit에서 조정
 ```
 
